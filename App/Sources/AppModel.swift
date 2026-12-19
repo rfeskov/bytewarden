@@ -286,7 +286,12 @@ final class AppModel {
     var vaultItems: [VaultItem] { vaultFilter == .all && focusedAccountID == nil ? items : items.filter(inVault) }
     /// True while adding another account from an unlocked vault (login screen can be cancelled).
     var addingAccount = false
-    var items: [VaultItem] = []
+    var items: [VaultItem] = [] {
+        didSet { itemsRevision &+= 1 }
+    }
+    /// Counts each change to `items`. Something that worked the vault out once and kept the result (the item list,
+    /// the Watchtower badge) compares this one number to tell whether its copy is still current, instead of every item.
+    private(set) var itemsRevision = 0
     /// Items picked together in the list (⌘-click, ⇧-click, ⌘A) for one action on all of them.
     var multiSelection: Set<String> = []
 
@@ -659,8 +664,18 @@ final class AppModel {
         }
     }
 
-    /// Logins with any locally-detectable issue (sidebar badge).
-    var watchtowerIssueCount: Int { WatchtowerReport.countProblems(in: items, breaches: breachCounts) }
+    /// Logins with any locally-detectable issue (sidebar badge). The badge is read on every redraw of the sidebar,
+    /// and counting is a pass over the whole vault (weak-password checks, reuse groups), so the count is kept from
+    /// the last time and worked out again only when the items or the breach counts change.
+    var watchtowerIssueCount: Int {
+        let key = WatchtowerKey(vault: itemsRevision, breaches: breachCounts)
+        if let kept = watchtowerCount, kept.key == key { return kept.count }
+        let count = WatchtowerReport.countProblems(in: items, breaches: breachCounts)
+        watchtowerCount = (key: key, count: count)
+        return count
+    }
+    private struct WatchtowerKey: Equatable { var vault: Int; var breaches: [String: Int]? }
+    @ObservationIgnored private var watchtowerCount: (key: WatchtowerKey, count: Int)?
 
     #if DEBUG
     /// Snapshot/demo only: pretend these accounts are saved.

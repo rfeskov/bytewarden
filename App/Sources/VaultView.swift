@@ -111,13 +111,45 @@ struct VaultView: View {
 
     private var sort: ItemSort { ItemSort(rawValue: sortRaw) ?? .title }
 
-    private var filtered: [VaultItem] {
+    @State private var listMemo = ListMemo()
+
+    /// What the list is worked out from. None of it changed means the list is the last one too: picking a row, a
+    /// toast, a sheet opening — anything else that redraws the vault — doesn't filter and sort every item again.
+    fileprivate struct ListInputs: Equatable {
+        /// `AppModel.itemsRevision`: the vault's changes, counted.
+        var vault: Int
+        var scope: SidebarScope?
+        var vaultFilter: AppModel.VaultFilter
+        /// The account in focus.
+        var account: String?
+        var section: SidebarSelection
+        var filters: SearchFilters
+        /// Only while the has-issue filter is on (the only filter that consults them).
+        var breaches: [String: Int]?
+        var query: String
+        var sort: ItemSort
+        var ascending: Bool
+    }
+
+    private var listInputs: ListInputs {
+        let filters = model.searchFilters
+        return ListInputs(vault: model.itemsRevision, scope: model.sidebarSearchScope, vaultFilter: model.vaultFilter,
+                          account: model.focusedAccountID, section: section, filters: filters,
+                          breaches: filters.hasIssue ? model.breachCounts : nil,
+                          query: query, sort: sort, ascending: ascending)
+    }
+
+    /// The vault as filtered and sorted. `list` runs this only when one of its inputs changed.
+    private func filtered() -> [VaultItem] {
         let matching = (model.sidebarSearchScope.map { scope in model.items.filter(scope.contains) } ?? model.vaultItems)
             .filter(section.includes)
             .filter(model.passesSearchFilters)
             .filter { AppModel.searchMatches($0, query) }
         return ItemSort.sorted(matching, by: sort, ascending: ascending)
     }
+
+    /// The list for this update: the last one, unless an input changed.
+    private var list: ItemList { listMemo.list(for: listInputs, make: filtered) }
 
     var body: some View {
         // Measure the window here, but keep the reading out of `body`'s own dependencies: `metrics` is observed by
@@ -189,10 +221,10 @@ struct VaultView: View {
 
     // MARK: Panes
 
-    private func compactPanes(_ items: [VaultItem]) -> [AnyView] {
+    private func compactPanes(_ list: ItemList) -> [AnyView] {
         let sidebar = AnyView(sidebarPane)
         guard isItemSection else { return [sidebar, AnyView(sectionPane)] }
-        return [sidebar, AnyView(listPane(items)), AnyView(detailPane.environment(\.showsDetailToolbar, depth == 2))]
+        return [sidebar, AnyView(listPane(list)), AnyView(detailPane.environment(\.showsDetailToolbar, depth == 2))]
     }
 
     /// The sidebar as a pane on the narrow-window strip: the same list, on the app's panel.
@@ -226,15 +258,15 @@ struct VaultView: View {
         return model.accounts.first { $0.id == id }
     }
 
-    /// `items`: the list as filtered and sorted, worked out once per update by `content`.
-    private func listPane(_ items: [VaultItem]) -> some View {
+    /// `list`: the items as filtered and sorted, worked out once per change by `content`.
+    private func listPane(_ list: ItemList) -> some View {
         let locked = lockedFocus
         return ZStack {
             if let account = locked {
                 AccountUnlockPane(account: account) // the account in focus is locked: unlock it right here
                     .id(account.id)
                     .transition(.opacity)
-            } else if section == .section(.apiKeys), filtered.isEmpty, query.isEmpty {
+            } else if section == .section(.apiKeys), list.items.isEmpty, query.isEmpty {
                 ContentUnavailableView {
                     Label("API Keys", systemImage: "key.horizontal")
                 } description: {
@@ -243,7 +275,7 @@ struct VaultView: View {
                     Button("Add API Key") { model.beginAPIKey() }.buttonStyle(.appPrimary)
                 }
             } else {
-                ItemColumn(items: items, isTrash: section == .section(.trash), selection: Binding(get: { model.selectedID }, set: { id in
+                ItemColumn(list: list, isTrash: section == .section(.trash), selection: Binding(get: { model.selectedID }, set: { id in
                     // Picking an item leaves a new item's form (asking first when it has input).
                     model.leaveNewItemForm {
                         model.selectedID = id
@@ -283,8 +315,9 @@ struct VaultView: View {
 
     private var content: some View {
         @Bindable var model = model
-        // Filtered and sorted once per update: the list and the selection's follow-up below both use it.
-        let list = filtered
+        // The list as last worked out (a new one only when an input changed): the panes and the selection's
+        // follow-up below both use it.
+        let list = self.list
         return NavigationSplitView(columnVisibility: $columns) {
             Sidebar(section: sidebarSection)
                 .modifier(SidebarWidth())
@@ -353,7 +386,7 @@ struct VaultView: View {
         }
         // When the selected item leaves the list (trashed, restored, deleted, filtered out), select its neighbour
         // so the list and the detail never disagree.
-        .onChange(of: list.map(\.id)) { old, new in
+        .onChange(of: list.ids) { old, new in
             guard let selected = model.selectedID, !new.contains(selected) else { return }
             let at = old.firstIndex(of: selected) ?? 0
             model.selectedID = new.isEmpty ? nil : new[min(at, new.count - 1)]
@@ -414,12 +447,9 @@ struct VaultView: View {
         .sheet(isPresented: $model.promptingNewFolder, onDismiss: { model.newFolderParent = nil }) {
             NewFolderSheet(parent: model.newFolderParent)
         }
-        // Full-frame overlay so the toast never participates in layout (no jump when it appears).
-        .overlay {
-            ToastView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .allowsHitTesting(model.toast != nil)
-        }
+        // Full-frame overlay so the toast never participates in layout (no jump when it appears). Its own view:
+        // only it depends on the toast, so a copy doesn't redraw the vault.
+        .overlay { ToastLayer() }
         .onAppear {
             if let initialSection { section = initialSection }
             if !initialQuery.isEmpty { query = initialQuery }
@@ -2567,6 +2597,50 @@ private enum ListLine: Identifiable {
     }
 }
 
+/// The list as filtered and sorted at one moment, with its rows laid out. `VaultView` makes one only when what the
+/// list depends on changes (see `ListMemo`); every other redraw of the vault reuses it. A reference, so handing it
+/// down the view tree compares one identity rather than every item.
+@MainActor
+private final class ItemList {
+    /// The items, in list order.
+    let items: [VaultItem]
+    /// Their ids, in list order.
+    let ids: [String]
+    /// The rows as the list draws them: a section's header, then its items.
+    let lines: [ListLine]
+    /// Each section's title and the row (counting items only) its first item is on: the standard table's rotor.
+    let sectionStarts: [(title: String, row: Int)]
+
+    init(items: [VaultItem], by sort: ItemSort) {
+        self.items = items
+        ids = items.map(\.id)
+        let sections = ItemSort.sections(items, by: sort)
+        lines = ListLine.lines(sections)
+        var row = 0
+        sectionStarts = sections.compactMap { section in
+            defer { row += section.items.count }
+            return section.items.isEmpty ? nil : (section.title, row)
+        }
+    }
+}
+
+/// Keeps `VaultView`'s list from the last update and makes a new one only when one of its inputs changed: the
+/// filter, search and sort run once per change rather than on every redraw of the vault (a row picked, a toast, a
+/// sheet). Held in `@State`, so it lives as long as the view; a plain class, so keeping a list in it redraws nothing.
+@MainActor
+private final class ListMemo {
+    private(set) var list = ItemList(items: [], by: .title)
+    private var inputs: VaultView.ListInputs?
+
+    func list(for inputs: VaultView.ListInputs, make: () -> [VaultItem]) -> ItemList {
+        if self.inputs != inputs {
+            list = ItemList(items: make(), by: inputs.sort)
+            self.inputs = inputs
+        }
+        return list
+    }
+}
+
 /// A pinned list header ("A", "October 2026"): plain text on the list's surface, like Contacts and 1Password.
 private struct SectionHeader: View {
     let title: String
@@ -2801,7 +2875,8 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
 }
 
 private struct ItemColumn: View {
-    let items: [VaultItem]
+    /// The items as filtered and sorted, with their rows: worked out by `VaultView` once per change, not per redraw.
+    let list: ItemList
     /// The Trash: a note on when its items go for good.
     var isTrash = false
     @Binding var selection: VaultItem.ID?
@@ -2814,6 +2889,8 @@ private struct ItemColumn: View {
     @Environment(AppModel.self) private var model
     @FocusState private var filterFocused: Bool
     @FocusState private var listFocused: Bool
+
+    private var items: [VaultItem] { list.items }
 
     private func picked(_ item: VaultItem) -> Bool {
         model.multiSelection.isEmpty ? item.id == selection : model.multiSelection.contains(item.id)
@@ -2855,14 +2932,14 @@ private struct ItemColumn: View {
     }
 
     /// The app's own list: rows slip out when trashed, and another section crossfades in.
-    private func drawnList(_ order: ItemSort) -> some View {
+    private func drawnList() -> some View {
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(spacing: 6) {
                 // A–Z (then #) by title, or by month by date. One flat run, headers in line with the rows: with a
                 // ForEach per section, a row whose item moved to another section (renamed "Arm…" → "Oracle…")
                 // kept drawing its old self.
-                ForEach(ListLine.lines(ItemSort.sections(items, by: order))) { line in
+                ForEach(list.lines) { line in
                     switch line {
                     case .header(let title):
                         SectionHeader(title: title)
@@ -2924,12 +3001,8 @@ private struct ItemColumn: View {
     private func nativeList(_ order: ItemSort) -> some View {
         // Only items, no header rows: VoiceOver counts every row of the table, so with the A–Z (or month) headers in
         // it, Airbnb would be "row 2 of 257" for 231 items. The headers are a rotor instead (VO-U, or VO-⌘-↑/↓), see `TableRotor`.
-        let rows = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.id, $0) })
-        let starts = ItemSort.sections(items, by: order).compactMap { section in
-            section.items.first.flatMap { rows[$0.id] }.map { (title: section.title, row: $0) }
-        }.sorted { $0.row < $1.row }
         let rotor = TableRotor.Marks(name: order == .title ? String(localized: "Letters") : String(localized: "Months"),
-                                     starts: starts)
+                                     starts: list.sectionStarts)
         return List(selection: tableSelection) {
             ForEach(items) { item in
                 ItemRow(item: item, isSelected: picked(item), highlight: query)
@@ -3001,7 +3074,7 @@ private struct ItemColumn: View {
 
             Group {
                 // VoiceOver or Switch Control running (or the user's choice): a standard table. See AssistiveTech.
-                if AssistiveTech.shared.prefersNativeLists { nativeList(order) } else { drawnList(order) }
+                if AssistiveTech.shared.prefersNativeLists { nativeList(order) } else { drawnList() }
             }
             .onChange(of: AssistiveTech.shared.prefersNativeLists) {
                 // The list was swapped: if the keyboard focus went with the old one (it fell back to the window),
@@ -3052,7 +3125,7 @@ private struct ItemColumn: View {
         // can't reach items that are no longer listed. Another section or vault starts afresh, like Mail and Finder;
         // a search, filter or trashed item keeps the picked items that are still listed.
         .onChange(of: listID) { if !model.multiSelection.isEmpty { model.multiSelection = [] } }
-        .onChange(of: items.map(\.id), initial: true) { _, shown in keepListedPicks(shown) } // also on coming back
+        .onChange(of: list.ids, initial: true) { _, shown in keepListedPicks(shown) } // also on coming back
         // Leaving the list for another page (Generator, Send…) drops it too: the Item menu's ⌘⌫ mustn't reach items
         // that aren't on screen.
         .onDisappear { if !model.multiSelection.isEmpty { model.multiSelection = [] } }
@@ -4166,6 +4239,18 @@ struct ToastView: View {
         }
         .padding(.bottom, 28)
         .animation(.spring(duration: 0.35, bounce: 0.35), value: model.toast)
+    }
+}
+
+/// The toast, over the vault's whole frame. A view of its own, as the vault's overlay: reading the toast here
+/// keeps it out of what `VaultView` depends on, so a toast coming or going redraws this layer and not the vault.
+private struct ToastLayer: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ToastView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .allowsHitTesting(model.toast != nil)
     }
 }
 
