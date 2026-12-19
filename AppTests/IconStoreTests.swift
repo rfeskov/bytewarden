@@ -243,4 +243,50 @@ final class IconStoreTests: XCTestCase {
     func testThumbnailRejectsUndecodableInput() {
         XCTAssertNil(IconStore.thumbnail(Data([1, 2, 3])))
     }
+
+    /// What a row asks for (`load`): an icon that's on disk refills without a download, and it's in place once
+    /// `load` returns (the reading and decoding happened away from the main thread meanwhile).
+    func testLoadRefillsFromDiskWithoutDownloading() async throws {
+        let dir = try directory(), data = png()
+        var downloads = 0
+        let store = IconStore(cacheDir: dir, key: SymmetricKey(size: .bits256), iconsEnabled: { true }) { url, _ in
+            let placeholder = url.path.contains("triwarden-no-icon.invalid")
+            if !placeholder { downloads += 1 }
+            return (placeholder ? Data([0]) : data,
+                    HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        store.request(host: "disk.test", environment: environment)
+        await eventually { store.images["disk.test"] != nil }
+        XCTAssertEqual(downloads, 1)
+        store.clearMemory()
+        await store.load(host: "disk.test", environment: environment)
+        XCTAssertNotNil(store.images["disk.test"])
+        XCTAssertEqual(downloads, 1, "An icon on disk refills without a download")
+    }
+
+    /// What isn't on disk goes on to the icon service.
+    func testLoadDownloadsWhatIsNotOnDisk() async throws {
+        var downloads = 0
+        let store = IconStore(cacheDir: try directory(), key: SymmetricKey(size: .bits256), iconsEnabled: { true }) { url, _ in
+            let placeholder = url.path.contains("triwarden-no-icon.invalid")
+            if !placeholder { downloads += 1 }
+            return (placeholder ? Data([0]) : self.png(),
+                    HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        await store.load(host: "fresh.test", environment: environment)
+        await eventually { store.images["fresh.test"] != nil }
+        XCTAssertEqual(downloads, 1)
+    }
+
+    /// With no icon service there's nothing to ask, and nothing comes of the disk miss.
+    func testLoadWithoutAnIconServiceAsksForNothing() async throws {
+        var downloads = 0
+        let store = IconStore(cacheDir: try directory(), key: SymmetricKey(size: .bits256), iconsEnabled: { true }) { url, _ in
+            downloads += 1
+            return (self.png(), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        await store.load(host: "nowhere.test", environment: nil)
+        XCTAssertNil(store.images["nowhere.test"])
+        XCTAssertEqual(downloads, 0)
+    }
 }

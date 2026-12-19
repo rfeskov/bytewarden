@@ -61,7 +61,8 @@ struct ItemIcon: View {
         .task(id: load) {
             // A visible row can lose its image to LRU eviction or another account being locked.
             guard load.unlocked, !load.cached, item.kind != .card, let host = load.host else { return }
-            store.request(host: host, environment: model.session(for: item.accountId)?.environment ?? store.fallbackEnvironment)
+            // Not `request`: the disk cache is read and decoded off the main thread, so scrolling never waits on it.
+            await store.load(host: host, environment: model.session(for: item.accountId)?.environment ?? store.fallbackEnvironment)
         }
     }
 }

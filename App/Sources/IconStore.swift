@@ -129,6 +129,19 @@ final class IconStore {
         inflight[host] = Request(id: id, task: task)
     }
 
+    /// For a view (a row that scrolled in): the same refill, with the disk cache read, decrypted and decoded away
+    /// from the main thread, so the row never waits on a file or an image decode. What isn't on disk goes on to
+    /// `request`. Callers that answer in place (the CLI's icon lookup) keep `request`.
+    func load(host: String, environment: ServerEnvironment?) async {
+        guard iconsEnabled(), image(for: host) == nil, inflight[host] == nil, !missing.contains(host) else { return }
+        let epoch = generation
+        let cacheDir = cacheDir, key = key
+        let cached = await Task.detached(priority: .userInitiated) { Self.readCache(host, cacheDir: cacheDir, key: key) }.value
+        // Since the read started: locked or switched off (the generation moved), or this host is being filled already.
+        guard !Task.isCancelled, generation == epoch, iconsEnabled(), image(for: host) == nil, inflight[host] == nil else { return }
+        if let cached { insert(Self.image(cached), for: host) } else { request(host: host, environment: environment) }
+    }
+
     private func placeholderHash(for environment: ServerEnvironment?, session: URLSession) -> Task<Data?, Never> {
         guard let probe = Self.url(for: "triwarden-no-icon.invalid", environment: environment) else { return Task { nil } }
         let key = probe.host() ?? ""
@@ -170,21 +183,29 @@ final class IconStore {
         return root.appending(path: "\(safe)/icon.png")
     }
 
-    private func fileURL(_ host: String) -> URL {
+    private func fileURL(_ host: String) -> URL { Self.fileURL(host, cacheDir: cacheDir, key: key) }
+
+    nonisolated private static func fileURL(_ host: String, cacheDir: URL, key: SymmetricKey) -> URL {
         let name = HMAC<SHA256>.authenticationCode(for: Data(host.utf8), using: key).map { String(format: "%02x", $0) }.joined()
         return cacheDir.appending(path: name)
     }
 
-    private func readCache(_ host: String) -> NSImage? {
-        guard let sealed = try? Data(contentsOf: fileURL(host)),
+    /// The disk cache's icon, read, decrypted and decoded. Nowhere near the main actor, so a view can have it done
+    /// elsewhere (`load`).
+    nonisolated private static func readCache(_ host: String, cacheDir: URL, key: SymmetricKey) -> CGImage? {
+        guard let sealed = try? Data(contentsOf: fileURL(host, cacheDir: cacheDir, key: key)),
               let box = try? AES.GCM.SealedBox(combined: sealed),
               let data = try? AES.GCM.open(box, using: key) else { return nil }
-        return Self.thumbnail(data)
+        return decoded(data)
+    }
+
+    private func readCache(_ host: String) -> NSImage? {
+        Self.readCache(host, cacheDir: cacheDir, key: key).map(Self.image)
     }
 
     /// The icon decoded at no more than 128 px (it's never drawn larger than ~60 pt), so a site's 512 px favicon
     /// doesn't sit in memory at full size. Kept at its own size when smaller.
-    static func thumbnail(_ data: Data, maxPixels: Int = 128) -> NSImage? {
+    nonisolated static func decoded(_ data: Data, maxPixels: Int = 128) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -192,9 +213,16 @@ final class IconStore {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixels,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        // Points at 2×, so it stays sharp on Retina.
-        return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    static func thumbnail(_ data: Data, maxPixels: Int = 128) -> NSImage? {
+        decoded(data, maxPixels: maxPixels).map(Self.image)
+    }
+
+    /// In points at 2×, so it stays sharp on Retina.
+    private static func image(_ bitmap: CGImage) -> NSImage {
+        NSImage(cgImage: bitmap, size: NSSize(width: CGFloat(bitmap.width) / 2, height: CGFloat(bitmap.height) / 2))
     }
 
     private func writeCache(_ host: String, _ data: Data) {
