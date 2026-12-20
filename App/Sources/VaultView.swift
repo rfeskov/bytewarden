@@ -336,6 +336,8 @@ struct VaultView: View {
                 } else if isItemSection {
                     HStack(spacing: 8) {
                         listPane(list).frame(width: Self.listWidth) // full height: the footer stays under the right column
+                        // The simple interface separates the columns with a hairline, as Mail and Finder do.
+                        if InterfaceStyle.shared.prefersSimple { Divider() }
                         withFooter(detailPane.frame(maxWidth: .infinity, maxHeight: .infinity))
                     }
                     .transition(pageTransition)
@@ -737,6 +739,9 @@ private struct Sidebar: View {
             }
         }
         .thinScroller() // the app's slim scroller, not the system's wide track
+        .overlay(alignment: .trailing) {
+            if InterfaceStyle.shared.prefersSimple { Rectangle().fill(.separator).frame(width: 1) }
+        }
         .environment(\.sidebarCurrent, section)
         // Switching accounts or vaults: sections and counts move rather than jump.
         .animation(.snappy(duration: 0.3), value: model.focusedAccountID)
@@ -1016,20 +1021,20 @@ private struct AppFooter: View {
 struct FloatingChrome: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
-    func body(content: Content) -> some View {
+    func body(content: Content) -> AnyView {
         let dark = scheme == .dark
-        let simple = InterfaceStyle.shared.prefersSimple
-        content
+        if InterfaceStyle.shared.prefersSimple { return AnyView(content.glassEffect(.regular, in: .capsule)) }
+        return AnyView(content
             .background {
-                Capsule().fill(dark ? Color.white.opacity(0.08) : Color.white.opacity(simple ? 0.95 : 0.7))
-                    .background { if !simple { Color.clear.background(.regularMaterial, in: .capsule) } }
+                Capsule().fill(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.7))
+                    .background(.regularMaterial, in: .capsule)
                     .chromeShadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 10, y: 3)
             }
             .overlay {
                 Capsule().strokeBorder(dark ? Color.white.opacity(0.12)
                                             : Color.black.opacity(0.08), lineWidth: 0.5)
             }
-            .compositingGroup()
+            .compositingGroup())
     }
 }
 
@@ -4553,13 +4558,14 @@ struct HeaderChrome: ViewModifier {
 
     /// Dark: a quiet translucent fill. Light: glass — a bright top edge fading to a faint shade below, and a soft
     /// shadow like the cards'. Composited as one layer so the toolbar's vibrancy can't wash the edge and fill out.
-    private func chrome<S: InsettableShape>(_ content: Content, _ shape: S, dark: Bool) -> some View {
+    private func chrome<S: InsettableShape>(_ content: Content, _ shape: S, dark: Bool) -> AnyView {
         let simple = InterfaceStyle.shared.prefersSimple
-        let fill = dark ? Color.white.opacity(hovering ? 0.14 : 0.10)
-                        : Color.white.opacity(simple ? (hovering ? 1 : 0.94) : (hovering ? 0.95 : 0.78))
-        return content
+        // The simple interface puts the control on the system's own Liquid Glass, as standard controls are.
+        if simple { return AnyView(content.glassEffect(.regular, in: shape)) }
+        let fill = dark ? Color.white.opacity(hovering ? 0.14 : 0.10) : Color.white.opacity(hovering ? 0.95 : 0.78)
+        return AnyView(content
             .background {
-                if dark || simple {
+                if dark {
                     shape.fill(fill)
                 } else {
                     shape.fill(fill)
@@ -4575,7 +4581,7 @@ struct HeaderChrome: ViewModifier {
                                                       startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 }
             }
-            .compositingGroup()
+            .compositingGroup())
     }
 }
 
