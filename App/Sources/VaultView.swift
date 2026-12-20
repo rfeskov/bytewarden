@@ -839,6 +839,8 @@ private struct Sidebar: View {
             .accessibilityElement(children: .combine) // "Favorites, 14" as one, as in the drawn sidebar
             .sidebarContextMenu(model.sidebarActions(for: .section(s)), selection: .section(s))
             .sidebarCommandClick(SidebarSelection.section(s))
+            // The simple interface separates rows with the outline's own hairlines.
+            .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
             .tag(SidebarSelection.section(s))
     }
 
@@ -847,6 +849,8 @@ private struct Sidebar: View {
             .accessibilityElement(children: .combine) // "Favorites, 14" as one, as in the drawn sidebar
             .sidebarContextMenu(model.sidebarActions(for: destination), selection: destination)
             .sidebarCommandClick(destination)
+            // The simple interface separates rows with the outline's own hairlines.
+            .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
             .tag(destination)
     }
 
@@ -1383,6 +1387,8 @@ private struct NativeSharedVaultRow: View {
             .sidebarContextMenu(model.sidebarActions(for: destination, name: org.name, organization: org), selection: destination)
             .opacity(model.vaultShown(org.id) ? 1 : 0.45)
             .sidebarCommandClick(destination)
+            // The simple interface separates rows with the outline's own hairlines.
+            .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
             .tag(destination)
         if tree.isEmpty {
             label
@@ -1450,6 +1456,8 @@ private struct NativeFolderRow: View {
                 return true
             } isTargeted: { targeted = $0 }
             .sidebarCommandClick(destination)
+            // The simple interface separates rows with the outline's own hairlines.
+            .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
             .tag(destination)
     }
 
@@ -3025,7 +3033,8 @@ private struct ItemColumn: View {
                     .draggable(item.id) { ItemRow(item: item, isSelected: true).frame(width: 260) }
                     .appContextMenu(model.itemContextActions(item))
                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
-                    .listRowSeparator(.hidden)
+                    // The simple interface separates rows with the table's own hairlines.
+                    .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
                     // Its own card shows the selection; the simple interface leaves it to the table.
                     .listRowBackground(InterfaceStyle.shared.prefersSimple ? AnyView(Color.clear) : AnyView(TableChrome(rotor: rotor)))
             }
