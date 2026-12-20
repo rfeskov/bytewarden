@@ -165,7 +165,7 @@ struct ArrivalPop: ViewModifier {
 /// A scroll view that clips only at its top and bottom: content sitting flush with its sides keeps its shadow.
 struct SideOverflowClip: ViewModifier {
     func body(content: Content) -> some View {
-        content.scrollClipDisabled().clipShape(SidesOpen())
+        if InterfaceStyle.shared.prefersSimple { content } else { content.scrollClipDisabled().clipShape(SidesOpen()) }
     }
 
     private struct SidesOpen: Shape {
@@ -206,6 +206,10 @@ struct StaggeredStack<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
+        if InterfaceStyle.shared.prefersSimple { VStack(alignment: alignment, spacing: spacing) { content } } else { staggered }
+    }
+
+    private var staggered: some View {
         VStack(alignment: alignment, spacing: spacing) {
             // Identify by position, not Subview.id. Group(subviews:) flattens stacks, so five
             // "Account ID" FieldLines would otherwise share one id and draw on top of each other.

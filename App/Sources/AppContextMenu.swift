@@ -118,7 +118,8 @@ private struct ContextMenuSurface: NSViewRepresentable {
             menu.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             // VoiceOver can't read menu items drawn as custom views, and won't press them. While it (or Switch
             // Control) runs, build a standard menu instead: it reads and acts like any other Mac menu.
-            if AssistiveTech.shared.assistiveTechRunning {
+            // The simple interface shows a standard menu too.
+            if AssistiveTech.shared.assistiveTechRunning || InterfaceStyle.shared.prefersSimple {
                 for entry in entries {
                     if entry.separatorBefore { menu.addItem(.separator()) }
                     menu.addItem(Self.standardItem(entry, makeMenu: makeMenu))

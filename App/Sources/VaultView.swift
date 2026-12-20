@@ -954,11 +954,15 @@ private struct SidebarAccountCard: View {
         .padding(.leading, 8).padding(.trailing, 8).padding(.vertical, 8)
         .background {
             // Frosted underneath: rows scrolling below the card blur away instead of showing through its text.
+            let over = hovering || switching
+            let simple = InterfaceStyle.shared.prefersSimple
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(dark ? Color.white.opacity(hovering || switching ? 0.09 : 0.06) : Color.white.opacity(hovering || switching ? 0.75 : 0.55))
-                .background(.thickMaterial, in: .rect(cornerRadius: 14, style: .continuous))
+                .fill(dark ? Color.white.opacity(over ? 0.09 : 0.06) : Color.white.opacity(simple ? (over ? 1 : 0.95) : (over ? 0.75 : 0.55)))
+                .background {
+                    if !simple { Color.clear.background(.thickMaterial, in: .rect(cornerRadius: 14, style: .continuous)) }
+                }
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(dark ? 0.08 : 0.05)))
-                .shadow(color: .black.opacity(dark ? 0.25 : 0.06), radius: 8, y: 2)
+                .chromeShadow(color: .black.opacity(dark ? 0.25 : 0.06), radius: 8, y: 2)
         }
         .onHover { h in withAnimation(.snappy(duration: 0.15)) { hovering = h } }
         .animation(.snappy(duration: 0.25), value: model.focusedAccountID)
@@ -1009,11 +1013,12 @@ struct FloatingChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         let dark = scheme == .dark
+        let simple = InterfaceStyle.shared.prefersSimple
         content
             .background {
-                Capsule().fill(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.7))
-                    .background(.regularMaterial, in: .capsule)
-                    .shadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 10, y: 3)
+                Capsule().fill(dark ? Color.white.opacity(0.08) : Color.white.opacity(simple ? 0.95 : 0.7))
+                    .background { if !simple { Color.clear.background(.regularMaterial, in: .capsule) } }
+                    .chromeShadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 10, y: 3)
             }
             .overlay {
                 Capsule().strokeBorder(dark ? Color.white.opacity(0.12)
@@ -3011,7 +3016,8 @@ private struct ItemColumn: View {
                     .appContextMenu(model.itemContextActions(item))
                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
                     .listRowSeparator(.hidden)
-                    .listRowBackground(TableChrome(rotor: rotor))
+                    // Its own card shows the selection; the simple interface leaves it to the table.
+                    .listRowBackground(InterfaceStyle.shared.prefersSimple ? AnyView(Color.clear) : AnyView(TableChrome(rotor: rotor)))
             }
         }
         .listStyle(.plain)
@@ -3200,9 +3206,10 @@ struct ItemRow: View {
         }
         .padding(9)
         .background {
-            if isSelected {
+            if InterfaceStyle.shared.prefersSimple { Color.clear // the standard table draws its own selection
+            } else if isSelected {
                 RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.rowSelected)
-                    .shadow(color: .black.opacity(0.12), radius: 9, y: 6)
+                    .chromeShadow(color: .black.opacity(0.12), radius: 9, y: 6)
             } else if hovered {
                 RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.primary.opacity(0.04))
             }
@@ -3960,7 +3967,7 @@ private struct HeroCard: View {
             HStack(spacing: 14) {
                 // Same icon as the list row (website icon, else the letter tile).
                 ItemIcon(item: item, size: 52)
-                    .shadow(color: .black.opacity(style.dark ? 0.3 : 0.08), radius: 6, y: 3)
+                    .chromeShadow(color: .black.opacity(style.dark ? 0.3 : 0.08), radius: 6, y: 3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name).font(.system(size: 30, weight: .heavy)).tracking(-0.8).lineLimit(1)
                     let subtitle = item.isAPIKey && model.showsAPIKeyTools ? item.apiKeyService : item.kind == .login ? (item.host ?? "")
@@ -3979,7 +3986,7 @@ private struct HeroCard: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(style.dark ? Color.white.opacity(0.08) : Color.panelEdge))
-            .shadow(color: .black.opacity(style.dark ? 0.3 : 0.07), radius: style.dark ? 24 : 18, y: style.dark ? 16 : 8)
+            .chromeShadow(color: .black.opacity(style.dark ? 0.3 : 0.07), radius: style.dark ? 24 : 18, y: style.dark ? 16 : 8)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("Item Hero Header")
 
@@ -4233,7 +4240,7 @@ struct ToastView: View {
                 .padding(.leading, 18).padding(.trailing, model.toastAction == nil ? 18 : 8)
                 .frame(height: 44)
                 .background(Color.hero, in: .capsule)
-                .shadow(color: .black.opacity(0.3), radius: 16, y: 10)
+                .chromeShadow(color: .black.opacity(0.3), radius: 16, y: 10)
                 .transition(.move(edge: .bottom).combined(with: .scale(scale: 0.9)).combined(with: .opacity))
             }
         }
@@ -4542,10 +4549,12 @@ struct HeaderChrome: ViewModifier {
     /// Dark: a quiet translucent fill. Light: glass — a bright top edge fading to a faint shade below, and a soft
     /// shadow like the cards'. Composited as one layer so the toolbar's vibrancy can't wash the edge and fill out.
     private func chrome<S: InsettableShape>(_ content: Content, _ shape: S, dark: Bool) -> some View {
-        let fill = dark ? Color.white.opacity(hovering ? 0.14 : 0.10) : Color.white.opacity(hovering ? 0.95 : 0.78)
+        let simple = InterfaceStyle.shared.prefersSimple
+        let fill = dark ? Color.white.opacity(hovering ? 0.14 : 0.10)
+                        : Color.white.opacity(simple ? (hovering ? 1 : 0.94) : (hovering ? 0.95 : 0.78))
         return content
             .background {
-                if dark {
+                if dark || simple {
                     shape.fill(fill)
                 } else {
                     shape.fill(fill)

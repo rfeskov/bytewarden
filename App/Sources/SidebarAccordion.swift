@@ -64,7 +64,7 @@ struct SidebarRow<Label: View>: View {
         .padding(.trailing, 8)
         .frame(height: Self.height)
         .background(fill, in: .rect(cornerRadius: 8, style: .continuous))
-        .shadow(color: .black.opacity(selected ? (scheme == .dark ? 0.12 : 0.04) : 0), radius: 4, y: 2)
+        .chromeShadow(color: .black.opacity(selected ? (scheme == .dark ? 0.12 : 0.04) : 0), radius: 4, y: 2)
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .onTapGesture {

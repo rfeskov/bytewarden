@@ -15,6 +15,11 @@ struct ThinScroller: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
+        // The simple interface leaves the system scroller alone: no probe, no thumb, nothing tracking the scroll.
+        if InterfaceStyle.shared.prefersSimple { content } else { chrome(content) }
+    }
+
+    private func chrome(_ content: Content) -> some View {
         content
             .scrollIndicators(.never)
             .scrollPosition($position)

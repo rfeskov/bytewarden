@@ -38,7 +38,8 @@ final class AssistiveTech {
     private let forcedOff = CommandLine.arguments.contains("--drawn-lists")
 
     /// Show the standard lists.
-    var prefersNativeLists: Bool { !forcedOff && (forcedOn || systemListsOn) }
+    /// (The simple interface always shows them: InterfaceStyle.)
+    var prefersNativeLists: Bool { !forcedOff && (forcedOn || systemListsOn || InterfaceStyle.shared.prefersSimple) }
 
     @ObservationIgnored private var observers: [NSKeyValueObservation] = []
 

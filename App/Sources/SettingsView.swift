@@ -457,6 +457,15 @@ private struct GeneralSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            Section {
+                Toggle("Simple interface", isOn: Binding(
+                    get: { InterfaceStyle.shared.simple },
+                    set: { InterfaceStyle.shared.simple = $0 }))
+            } footer: {
+                Text("Windows look the way Mail and Finder do: standard lists and scroll bars, no backdrop gradients, glass or shadows, and rows without extra animation. Nothing about the vault changes. Turn it on if scrolling or opening an item feels slow.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)

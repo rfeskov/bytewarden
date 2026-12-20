@@ -282,13 +282,7 @@ private struct CodeCard: View {
                     }
             }
             .padding(16)
-            // The shadow is the plate's alone (drawn right after its fill, over nothing else): the code rolling over
-            // redraws the digits without redrawing the shadow of every card on screen, mid-scroll.
-            .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.panelStrong.opacity(hovering ? 1 : 0.85))
-                    .shadow(color: Color(red: 0.12, green: 0.16, blue: 0.35).opacity(hovering ? 0.12 : 0.06), radius: hovering ? 14 : 8, y: 4)
-            }
+            .background { plate }
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(copied ? Color.brand.opacity(0.6) : Color.panelEdge, lineWidth: copied ? 1.5 : 1))
             .contentShape(.rect)
@@ -297,6 +291,16 @@ private struct CodeCard: View {
         .onHover { hovering = $0 }
         .accessibilityLabel(Text(verbatim: item.name))
         .accessibilityHint(Text("Copies the code"))
+    }
+
+    /// The card's plate: its fill and (outside the simple interface) its shadow. A view of its own, drawn right
+    /// after the fill and over nothing else, so a code rolling over redraws the digits without redrawing the shadow
+    /// of every card on screen, mid-scroll. It also keeps `body` inside the compiler's type-check budget.
+    private var plate: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(Color.panelStrong.opacity(hovering ? 1 : 0.85))
+            .chromeShadow(color: Color(red: 0.12, green: 0.16, blue: 0.35).opacity(hovering ? 0.12 : 0.06),
+                          radius: hovering ? 14 : 8, y: 4)
     }
 }
 
