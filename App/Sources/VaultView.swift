@@ -23,8 +23,13 @@ extension Color {
     static let sidebarSelection = adaptive(light: Color(red: 0x2E / 255, green: 0x8F / 255, blue: 0xD3 / 255),
                                            dark: Color(red: 0x2C / 255, green: 0x6E / 255, blue: 0x9E / 255))
 
-    /// Window base under all panels.
-    static let windowBase = adaptive(light: Color(red: 0.945, green: 0.947, blue: 0.965), dark: Color(red: 0.105, green: 0.108, blue: 0.125))
+    /// Window base under all panels. The simple interface has no tint: plain white in light.
+    static let windowBase = Color(nsColor: NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let simple = MainActor.assumeIsolated { InterfaceStyle.shared.prefersSimple }
+        if dark { return NSColor(red: 0.105, green: 0.108, blue: 0.125, alpha: 1) }
+        return simple ? .white : NSColor(red: 0.945, green: 0.947, blue: 0.965, alpha: 1)
+    })
 
     /// Panels floating on the window base.
     static let panel = adaptive(light: .white.opacity(0.62), dark: .white.opacity(0.05))

@@ -9,7 +9,8 @@ struct WindowBackdrop: View {
     var body: some View {
         let dark = scheme == .dark
         let base = dark ? Color(red: 0.07, green: 0.08, blue: 0.13) : Color(red: 0.95, green: 0.95, blue: 0.98)
-        if InterfaceStyle.shared.prefersSimple { base.ignoresSafeArea().accessibilityHidden(true) } else {
+        // The simple interface has no wash at all: the same plain base as every other page.
+        if InterfaceStyle.shared.prefersSimple { Color.windowBase.ignoresSafeArea().accessibilityHidden(true) } else {
         ZStack {
             base
             glow(Color(red: 0.97, green: 0.72, blue: 0.79), at: UnitPoint(x: 0.08, y: 0.10), strength: dark ? 0.10 : 0.38)
