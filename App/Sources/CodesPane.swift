@@ -73,7 +73,8 @@ struct CodesPane: View {
                 .frame(height: 32)
                 .padding(.leading, VaultView.pageInset)
                 .padding(.bottom, 10)
-            codes(list: list, pinned: pinned, rest: rest)
+            // Worked out once per update: every card with this period asks.
+            codes(list: list, pinned: pinned, rest: rest, shared: sharedPeriod)
         }
         .onChange(of: model.wantsCodesSearchFocus, initial: true) { _, wants in
             guard wants else { return }
@@ -84,7 +85,8 @@ struct CodesPane: View {
         }
     }
 
-    private func codes(list: [VaultItem], pinned: [VaultItem], rest: [VaultItem]) -> some View {
+    private func codes(list: [VaultItem], pinned: [VaultItem], rest: [VaultItem],
+                       shared: (period: Int, clock: TOTP)?) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if list.isEmpty {
@@ -101,10 +103,10 @@ struct CodesPane: View {
                 } else {
                     if !pinned.isEmpty {
                         sectionTitle("Favorites", symbol: "star.fill", count: pinned.count)
-                        grid(pinned)
+                        grid(pinned, shared: shared)
                         if !rest.isEmpty { sectionTitle("All Codes", symbol: nil, count: rest.count).padding(.top, 6) }
                     }
-                    grid(rest)
+                    grid(rest, shared: shared)
                 }
             }
             .padding(.leading, VaultView.pageInset)
@@ -115,9 +117,9 @@ struct CodesPane: View {
         .thinScroller()
     }
 
-    private func grid(_ items: [VaultItem]) -> some View {
+    private func grid(_ items: [VaultItem], shared: (period: Int, clock: TOTP)?) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12) {
-            ForEach(items) { card($0) }
+            ForEach(items) { card($0, shared: shared) }
         }
     }
 
@@ -209,10 +211,10 @@ struct CodesPane: View {
         }
     }
 
-    private func card(_ item: VaultItem) -> some View {
+    private func card(_ item: VaultItem, shared: (period: Int, clock: TOTP)?) -> some View {
         Group {
             if let totp = item.totp {
-                CodeCard(item: item, totp: totp, ownRing: totp.period != sharedPeriod?.period, copied: copiedID == item.id) {
+                CodeCard(item: item, totp: totp, ownRing: totp.period != shared?.period, copied: copiedID == item.id) {
                     model.guarded(item) { model.copy(totp.code(at: .now), label: String(localized: "Code")) }
                     PaletteRecents.note(item.id) // feeds the Recently Used tag
                     withAnimation(.snappy) { copiedID = item.id }
@@ -280,10 +282,15 @@ private struct CodeCard: View {
                     }
             }
             .padding(16)
-            .background(Color.panelStrong.opacity(hovering ? 1 : 0.85), in: .rect(cornerRadius: 18, style: .continuous))
+            // The shadow is the plate's alone (drawn right after its fill, over nothing else): the code rolling over
+            // redraws the digits without redrawing the shadow of every card on screen, mid-scroll.
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color.panelStrong.opacity(hovering ? 1 : 0.85))
+                    .shadow(color: Color(red: 0.12, green: 0.16, blue: 0.35).opacity(hovering ? 0.12 : 0.06), radius: hovering ? 14 : 8, y: 4)
+            }
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(copied ? Color.brand.opacity(0.6) : Color.panelEdge, lineWidth: copied ? 1.5 : 1))
-            .shadow(color: Color(red: 0.12, green: 0.16, blue: 0.35).opacity(hovering ? 0.12 : 0.06), radius: hovering ? 14 : 8, y: 4)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
