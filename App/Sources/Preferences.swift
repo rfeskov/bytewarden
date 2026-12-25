@@ -36,8 +36,8 @@ enum Pref {
     static let showMenuBar = "showMenuBar"               // the menu bar icon and its panel
     static let closeToMenuBar = "closeToMenuBar"         // closing the window leaves the Dock; Triwarden waits in the menu bar
     static let systemLists = "useSystemLists"           // the vault window's item list and sidebar as standard macOS lists
-    /// The simple interface: macOS's own lists, scrollers and glass, without the app's own chrome (InterfaceStyle).
-    static let simpleInterface = "simpleInterface"
+    /// The wash behind the windows: a `Backdrop` by its raw value (WindowBackdrop.swift).
+    static let background = "background"
     /// Opt-in: ask the front browser for its tab address (Automation). A new key, so it stays off until chosen.
     static let matchFrontTab = "matchFrontTab"
     /// The menu bar and palette reminder was dismissed. Turning the feature off sets this too, so it does not return.
@@ -57,11 +57,12 @@ enum Pref {
             showMenuBar: true, closeToMenuBar: false, matchFrontTab: false, matchFrontTabDismissed: false,
             rememberPalettePosition: false, newItemSiteOnly: false, browserAutoShow: true, browserApprovalSeconds: 600,
             browserUnlock: "window",
-            simpleInterface: false,
+            background: Backdrop.pastel.rawValue,
         ])
         UserDefaults.standard.removeObject(forKey: "lockAnimations") // retired (see fullDoorAnimation)
         UserDefaults.standard.removeObject(forKey: "lockDoor") // retired: the Transparent lock screen has no door
         UserDefaults.standard.removeObject(forKey: "lockTransition") // retired: the Transparent lock screen doesn't animate
+        UserDefaults.standard.removeObject(forKey: "simpleInterface") // retired: the simple interface, now `Backdrop.plain`
     }
 
     static var colorScheme: ColorScheme? {

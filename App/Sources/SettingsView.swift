@@ -271,6 +271,7 @@ private struct GeneralSettings: View {
     @State private var selectedAppearance = AppearanceSetting.current
     @AppStorage(Pref.fullDoorAnimation) private var fullDoorAnimation = false
     @AppStorage(Pref.lockScreen) private var lockScreen = LockScreenStyle.classic.rawValue
+    @AppStorage(Pref.background) private var background = Backdrop.pastel
     @State private var autoFillOn: Bool?
     @State private var autoFillFollowsApp = AccountStore.autoFillFollowsApp
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -458,11 +459,14 @@ private struct GeneralSettings: View {
             }
 
             Section {
-                Toggle("Simple interface", isOn: Binding(
-                    get: { InterfaceStyle.shared.simple },
-                    set: { InterfaceStyle.shared.simple = $0 }))
+                Picker("Background", selection: $background) {
+                    ForEach(Backdrop.allCases) { backdrop in
+                        Text(verbatim: backdrop.title).tag(backdrop)
+                    }
+                }
+                .thinScroller()
             } footer: {
-                Text("Windows look the way Mail and Finder do: standard lists and scroll bars, no backdrop gradients, glass or shadows, and rows without extra animation. Nothing about the vault changes. Turn it on if scrolling or opening an item feels slow.")
+                Text("The wash of colour behind the windows. Plain has none.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 

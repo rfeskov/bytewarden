@@ -23,12 +23,10 @@ extension Color {
     static let sidebarSelection = adaptive(light: Color(red: 0x2E / 255, green: 0x8F / 255, blue: 0xD3 / 255),
                                            dark: Color(red: 0x2C / 255, green: 0x6E / 255, blue: 0x9E / 255))
 
-    /// Window base under all panels. The simple interface has no tint: plain white in light.
+    /// Window base under all panels: the background preset's (WindowBackdrop.swift).
     static let windowBase = Color(nsColor: NSColor(name: nil) { appearance in
         let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let simple = MainActor.assumeIsolated { InterfaceStyle.shared.prefersSimple }
-        if dark { return NSColor(red: 0.105, green: 0.108, blue: 0.125, alpha: 1) }
-        return simple ? .white : NSColor(red: 0.945, green: 0.947, blue: 0.965, alpha: 1)
+        return MainActor.assumeIsolated { Backdrop.current.windowBase(dark: dark) }
     })
 
     /// Panels floating on the window base.
@@ -53,7 +51,10 @@ struct VaultView: View {
     var initialQuery = ""
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var query = ""
+    /// What the list's search field should hold. The field's text is the list column's own state (so typing
+    /// redraws the column alone, not the vault); this asks it to change: a new section clears it, the palette sends
+    /// its text over, a snapshot starts with some. Each request is a new `id`.
+    @State private var queryRequest = QueryRequest(text: "")
     @State private var section: SidebarSelection = .section(.all)
     @AppStorage("itemSort") private var sortRaw = ItemSort.title.rawValue
     @AppStorage("itemSortAscending") private var ascending = true
@@ -136,25 +137,28 @@ struct VaultView: View {
         var ascending: Bool
     }
 
+    /// With the text the list was last asked for. (Typing changes the column's own text, which this doesn't see:
+    /// the column works its list out from `inputs` and that text, in `ItemColumn.list`.)
     private var listInputs: ListInputs {
         let filters = model.searchFilters
         return ListInputs(vault: model.itemsRevision, scope: model.sidebarSearchScope, vaultFilter: model.vaultFilter,
                           account: model.focusedAccountID, section: section, filters: filters,
                           breaches: filters.hasIssue ? model.breachCounts : nil,
-                          query: query, sort: sort, ascending: ascending)
+                          query: queryRequest.text, sort: sort, ascending: ascending)
     }
 
-    /// The vault as filtered and sorted. `list` runs this only when one of its inputs changed.
-    private func filtered() -> [VaultItem] {
-        let matching = (model.sidebarSearchScope.map { scope in model.items.filter(scope.contains) } ?? model.vaultItems)
-            .filter(section.includes)
-            .filter(model.passesSearchFilters)
-            .filter { AppModel.searchMatches($0, query) }
-        return ItemSort.sorted(matching, by: sort, ascending: ascending)
+    /// The list as last worked out for the text it was asked for. The column's own, with what was typed, is the
+    /// one on screen (`ItemColumn.list`); this one serves the panes and the compact strip.
+    private var list: ItemList { listMemo.list(for: listInputs, model: model) }
+
+    /// Asks the list's field to hold `text`.
+    private func requestQuery(_ text: String) {
+        queryRequest = QueryRequest(id: queryRequest.id + 1, text: text)
     }
 
-    /// The list for this update: the last one, unless an input changed.
-    private var list: ItemList { listMemo.list(for: listInputs, make: filtered) }
+    private var queryBinding: Binding<String> {
+        Binding(get: { queryRequest.text }, set: { requestQuery($0) })
+    }
 
     var body: some View {
         // Measure the window here, but keep the reading out of `body`'s own dependencies: `metrics` is observed by
@@ -271,7 +275,7 @@ struct VaultView: View {
                 AccountUnlockPane(account: account) // the account in focus is locked: unlock it right here
                     .id(account.id)
                     .transition(.opacity)
-            } else if section == .section(.apiKeys), list.items.isEmpty, query.isEmpty {
+            } else if section == .section(.apiKeys), list.items.isEmpty, queryRequest.text.isEmpty {
                 ContentUnavailableView {
                     Label("API Keys", systemImage: "key.horizontal")
                 } description: {
@@ -280,13 +284,13 @@ struct VaultView: View {
                     Button("Add API Key") { model.beginAPIKey() }.buttonStyle(.appPrimary)
                 }
             } else {
-                ItemColumn(list: list, isTrash: section == .section(.trash), selection: Binding(get: { model.selectedID }, set: { id in
+                ItemColumn(inputs: listInputs, request: queryRequest, memo: listMemo, isTrash: section == .section(.trash), selection: Binding(get: { model.selectedID }, set: { id in
                     // Picking an item leaves a new item's form (asking first when it has input).
                     model.leaveNewItemForm {
                         model.selectedID = id
                         if compact, id != nil { depth = 2 } // tapping an item slides to it
                     }
-                }), query: $query, sort: $sortRaw, ascending: $ascending, listID: section)
+                }), sort: $sortRaw, ascending: $ascending, listID: section)
                     .transition(.opacity)
             }
         }
@@ -336,8 +340,6 @@ struct VaultView: View {
                 } else if isItemSection {
                     HStack(spacing: 8) {
                         listPane(list).frame(width: Self.listWidth) // full height: the footer stays under the right column
-                        // The simple interface separates the columns with a hairline, as Mail and Finder do.
-                        if InterfaceStyle.shared.prefersSimple { Divider() }
                         withFooter(detailPane.frame(maxWidth: .infinity, maxHeight: .infinity))
                     }
                     .transition(pageTransition)
@@ -377,7 +379,7 @@ struct VaultView: View {
                 .modifier(LiveAppearance()).modifier(ReducedMotionPolicy())
         }
         .onChange(of: section) {
-            query = "" // a filter belongs to the list it was typed in
+            requestQuery("") // a filter belongs to the list it was typed in
             // A tool page has no detail panel for a new item's form.
             if !isItemSection { model.closeNewItemForm(restoringSelection: false) }
             if compact { depth = model.newItemForm == nil ? 1 : 2 } // picked a section: slide to it (or stay on the form)
@@ -391,14 +393,8 @@ struct VaultView: View {
         .onChange(of: columns) { _, new in
             if compact, new != .detailOnly { columns = .detailOnly; depth = 0 }
         }
-        // When the selected item leaves the list (trashed, restored, deleted, filtered out), select its neighbour
-        // so the list and the detail never disagree.
-        .onChange(of: list.ids) { old, new in
-            guard let selected = model.selectedID, !new.contains(selected) else { return }
-            let at = old.firstIndex(of: selected) ?? 0
-            model.selectedID = new.isEmpty ? nil : new[min(at, new.count - 1)]
-        }
-        .onChange(of: model.sidebarSearchRequest) { query = "" }
+        // (When the selected item leaves the list, the column selects its neighbour: see `ItemColumn`.)
+        .onChange(of: model.sidebarSearchRequest) { requestQuery("") }
         .onChange(of: model.requestedSection) { _, requested in
             if let requested {
                 section = model.showsNavigation(requested) ? requested : .section(.all)
@@ -406,13 +402,13 @@ struct VaultView: View {
             }
         }
         // Its own function: inline, this chain is past the compiler's type-check budget on CI (Xcode 26).
-        .modifier(APIKeyNavigation(section: $section, query: $query, depth: $depth, compact: compact, hideIfIdle: hideToolPagesIfIdle))
+        .modifier(APIKeyNavigation(section: $section, query: queryBinding, depth: $depth, compact: compact, hideIfIdle: hideToolPagesIfIdle))
         .onChange(of: model.requestedFilter) { _, requested in
             guard let requested else { return }
             model.requestedFilter = nil
             section = .section(.all)
             // After the section change has cleared the old filter.
-            Task { @MainActor in query = requested }
+            Task { @MainActor in requestQuery(requested) }
         }
         .onChange(of: model.showingGenerator) { _, show in
             if show { section = .generator; model.showingGenerator = false }
@@ -459,7 +455,7 @@ struct VaultView: View {
         .overlay { ToastLayer() }
         .onAppear {
             if let initialSection { section = initialSection }
-            if !initialQuery.isEmpty { query = initialQuery }
+            if !initialQuery.isEmpty { requestQuery(initialQuery) }
             selectFirst()
         }
         // Under the lock layer the vault starts empty; pick an item once unlocking fills it.
@@ -739,9 +735,6 @@ private struct Sidebar: View {
             }
         }
         .thinScroller() // the app's slim scroller, not the system's wide track
-        .overlay(alignment: .trailing) {
-            if InterfaceStyle.shared.prefersSimple { Rectangle().fill(.separator).frame(width: 1) }
-        }
         .environment(\.sidebarCurrent, section)
         // Switching accounts or vaults: sections and counts move rather than jump.
         .animation(.snappy(duration: 0.3), value: model.focusedAccountID)
@@ -839,8 +832,6 @@ private struct Sidebar: View {
             .accessibilityElement(children: .combine) // "Favorites, 14" as one, as in the drawn sidebar
             .sidebarContextMenu(model.sidebarActions(for: .section(s)), selection: .section(s))
             .sidebarCommandClick(SidebarSelection.section(s))
-            // The simple interface separates rows with the outline's own hairlines.
-            .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
             .tag(SidebarSelection.section(s))
     }
 
@@ -849,8 +840,6 @@ private struct Sidebar: View {
             .accessibilityElement(children: .combine) // "Favorites, 14" as one, as in the drawn sidebar
             .sidebarContextMenu(model.sidebarActions(for: destination), selection: destination)
             .sidebarCommandClick(destination)
-            // The simple interface separates rows with the outline's own hairlines.
-            .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
             .tag(destination)
     }
 
@@ -969,12 +958,9 @@ private struct SidebarAccountCard: View {
         .background {
             // Frosted underneath: rows scrolling below the card blur away instead of showing through its text.
             let over = hovering || switching
-            let simple = InterfaceStyle.shared.prefersSimple
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(dark ? Color.white.opacity(over ? 0.09 : 0.06) : Color.white.opacity(simple ? (over ? 1 : 0.95) : (over ? 0.75 : 0.55)))
-                .background {
-                    if !simple { Color.clear.background(.thickMaterial, in: .rect(cornerRadius: 14, style: .continuous)) }
-                }
+                .fill(dark ? Color.white.opacity(over ? 0.09 : 0.06) : Color.white.opacity(over ? 0.75 : 0.55))
+                .background { Color.clear.background(.thickMaterial, in: .rect(cornerRadius: 14, style: .continuous)) }
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(dark ? 0.08 : 0.05)))
                 .chromeShadow(color: .black.opacity(dark ? 0.25 : 0.06), radius: 8, y: 2)
         }
@@ -1027,7 +1013,6 @@ struct FloatingChrome: ViewModifier {
 
     func body(content: Content) -> AnyView {
         let dark = scheme == .dark
-        if InterfaceStyle.shared.prefersSimple { return AnyView(content.glassEffect(.regular, in: .capsule)) }
         return AnyView(content
             .background {
                 Capsule().fill(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.7))
@@ -1387,8 +1372,6 @@ private struct NativeSharedVaultRow: View {
             .sidebarContextMenu(model.sidebarActions(for: destination, name: org.name, organization: org), selection: destination)
             .opacity(model.vaultShown(org.id) ? 1 : 0.45)
             .sidebarCommandClick(destination)
-            // The simple interface separates rows with the outline's own hairlines.
-            .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
             .tag(destination)
         if tree.isEmpty {
             label
@@ -1456,8 +1439,6 @@ private struct NativeFolderRow: View {
                 return true
             } isTargeted: { targeted = $0 }
             .sidebarCommandClick(destination)
-            // The simple interface separates rows with the outline's own hairlines.
-            .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
             .tag(destination)
     }
 
@@ -2654,14 +2635,41 @@ private final class ItemList {
 private final class ListMemo {
     private(set) var list = ItemList(items: [], by: .title)
     private var inputs: VaultView.ListInputs?
+    /// The items as sorted the last time anything but the text changed.
+    private var sorted: [VaultItem] = []
 
-    func list(for inputs: VaultView.ListInputs, make: () -> [VaultItem]) -> ItemList {
+    /// What was sorted, without the text: the text only narrows the sorted items.
+    private var sortedFor: VaultView.ListInputs?
+
+    func list(for inputs: VaultView.ListInputs, model: AppModel) -> ItemList {
+        var withoutText = inputs
+        withoutText.query = ""
+        if sortedFor != withoutText {
+            sorted = Self.sorted(inputs, model)
+            sortedFor = withoutText
+        }
         if self.inputs != inputs {
-            list = ItemList(items: make(), by: inputs.sort)
+            // The order doesn't depend on the text, so typing only narrows the sorted items: matching is a pass.
+            list = ItemList(items: inputs.query.isEmpty ? sorted : sorted.filter { AppModel.searchMatches($0, inputs.query) },
+                            by: inputs.sort)
             self.inputs = inputs
         }
         return list
     }
+
+    /// The items the list can hold before the typed text: the section's, in the vault and filters shown, in order.
+    private static func sorted(_ inputs: VaultView.ListInputs, _ model: AppModel) -> [VaultItem] {
+        let matching = (inputs.scope.map { scope in model.items.filter(scope.contains) } ?? model.vaultItems)
+            .filter(inputs.section.includes)
+            .filter(model.passesSearchFilters)
+        return ItemSort.sorted(matching, by: inputs.sort, ascending: inputs.ascending)
+    }
+}
+
+/// Text for the list's search field, as the vault asks the column to hold it. A new `id` is a new request.
+struct QueryRequest: Equatable {
+    var id = 0
+    var text: String
 }
 
 /// A pinned list header ("A", "October 2026"): plain text on the list's surface, like Contacts and 1Password.
@@ -2898,12 +2906,19 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
 }
 
 private struct ItemColumn: View {
-    /// The items as filtered and sorted, with their rows: worked out by `VaultView` once per change, not per redraw.
-    let list: ItemList
+    /// What the list is worked out from, with the text the vault last asked for (see `VaultView.queryRequest`).
+    let inputs: VaultView.ListInputs
+    /// The text the vault asks the field to hold now.
+    let request: QueryRequest
+    /// The list as last worked out: kept across the column's redraws, in the vault.
+    let memo: ListMemo
     /// The Trash: a note on when its items go for good.
     var isTrash = false
     @Binding var selection: VaultItem.ID?
-    @Binding var query: String
+    /// The field's text: the column's own, so typing redraws the column and not the vault.
+    @State private var query = ""
+    /// The request the text was last set from.
+    @State private var appliedRequest = -1
     @Binding var sort: String
     @Binding var ascending: Bool
     /// What the list shows (the sidebar section): another one fades the rows, while the filter and sort stay put.
@@ -2913,10 +2928,47 @@ private struct ItemColumn: View {
     @FocusState private var filterFocused: Bool
     @FocusState private var listFocused: Bool
 
+    /// The text shown: the column's own once it has taken the vault's request, and the request's until then (the
+    /// frame in which the request arrives, before its `onChange` has run).
+    private var shownQuery: String { appliedRequest == request.id ? query : request.text }
+
+    /// The items as filtered and sorted for the text shown, with their rows: a new one only when an input or the
+    /// text changed (`ListMemo`), not on every redraw of the column.
+    private var list: ItemList {
+        var inputs = inputs
+        inputs.query = shownQuery
+        return memo.list(for: inputs, model: model)
+    }
+
     private var items: [VaultItem] { list.items }
+
+    /// Each row's menu entries, made once per vault change. Rows are rebuilt on every keystroke (their highlight
+    /// changes), and building the entries for each row on screen cost about 5 ms of it.
+    @State private var contextMenus: (revision: Int, entries: [String: [ActionMenuEntry]]) = (0, [:])
+
+    private func contextMenu(_ item: VaultItem) -> [ActionMenuEntry] {
+        let revision = model.itemsRevision
+        if contextMenus.revision != revision { contextMenus = (revision, [:]) }
+        if let known = contextMenus.entries[item.id] { return known }
+        let entries = model.itemContextActions(item)
+        contextMenus.entries[item.id] = entries
+        return entries
+    }
 
     private func picked(_ item: VaultItem) -> Bool {
         model.multiSelection.isEmpty ? item.id == selection : model.multiSelection.contains(item.id)
+    }
+
+    /// The field's text, set without animation.
+    private var typedQuery: Binding<String> {
+        Binding(get: { shownQuery }, set: { text in
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                query = text
+                appliedRequest = request.id // the text typed now is the column's, whatever the request held
+            }
+        })
     }
 
     /// Drops picked items that are no longer listed. One left is no longer a multi-selection: it becomes the item
@@ -2967,14 +3019,14 @@ private struct ItemColumn: View {
                     case .header(let title):
                         SectionHeader(title: title)
                     case .item(let item):
-                        ItemRow(item: item, isSelected: picked(item), highlight: query)
+                        ItemRow(item: item, isSelected: picked(item), highlight: shownQuery)
                             .modifier(ArrivalPop(arrived: model.arrivedID == item.id))
                             .onTapGesture { click(item, ordered: items) } // the sections run in the list's own order
                             .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(item.id == selection ? [.isButton, .isSelected] : .isButton)
                             .accessibilityAction { selection = item.id }
                             .draggable(item.id) { ItemRow(item: item, isSelected: true).frame(width: 260) }
-                            .appContextMenu(model.itemContextActions(item))
+                            .appContextMenu(contextMenu(item))
                             // Trashed, archived or deleted: the row slips out; restored ones fade back in.
                             .transition(.asymmetric(insertion: .opacity,
                                                     removal: .opacity.combined(with: .scale(scale: 0.96)).combined(with: .move(edge: .leading))))
@@ -3028,15 +3080,12 @@ private struct ItemColumn: View {
                                      starts: list.sectionStarts)
         return List(selection: tableSelection) {
             ForEach(items) { item in
-                ItemRow(item: item, isSelected: picked(item), highlight: query)
+                ItemRow(item: item, isSelected: picked(item), highlight: shownQuery)
                     .accessibilityElement(children: .combine)
                     .draggable(item.id) { ItemRow(item: item, isSelected: true).frame(width: 260) }
-                    .appContextMenu(model.itemContextActions(item))
+                    .appContextMenu(contextMenu(item))
                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
-                    // The simple interface separates rows with the table's own hairlines.
-                    .listRowSeparator(InterfaceStyle.shared.prefersSimple ? .visible : .hidden)
-                    // Its own card shows the selection; the simple interface leaves it to the table.
-                    .listRowBackground(InterfaceStyle.shared.prefersSimple ? AnyView(Color.clear) : AnyView(TableChrome(rotor: rotor)))
+                    .listRowBackground(TableChrome(rotor: rotor))
             }
         }
         .listStyle(.plain)
@@ -3058,7 +3107,9 @@ private struct ItemColumn: View {
         VStack(spacing: 10) {
             // Narrow the list by typing, and choose its order.
             HStack(spacing: 6) {
-                VaultSearchField(query: $query, focused: $filterFocused) {
+                // Typed text changes the rows at once, without a transition: as the row that stops matching leaves,
+                // there's nothing to animate, and a list's worth of them sliding out held each keystroke back.
+                VaultSearchField(query: typedQuery, focused: $filterFocused) {
                     listFocused = true
                     if selection == nil || !items.contains(where: { $0.id == selection }) { selection = items.first?.id }
                 }
@@ -3115,7 +3166,7 @@ private struct ItemColumn: View {
             .background(Color.panel, in: .rect(cornerRadius: 18, style: .continuous))
             .overlay {
                 if items.isEmpty {
-                    let searching = !query.isEmpty || model.hasSearchFilters
+                    let searching = !shownQuery.isEmpty || model.hasSearchFilters
                     ContentUnavailableView {
                         Label(searching ? "No Results" : "No Items", systemImage: searching ? "magnifyingglass" : "tray")
                     } description: {
@@ -3150,6 +3201,23 @@ private struct ItemColumn: View {
         // can't reach items that are no longer listed. Another section or vault starts afresh, like Mail and Finder;
         // a search, filter or trashed item keeps the picked items that are still listed.
         .onChange(of: listID) { if !model.multiSelection.isEmpty { model.multiSelection = [] } }
+        // The vault asks for other text (a new section clears it, the palette sends its own): the field takes it.
+        .onChange(of: request.id, initial: true) { _, id in
+            guard appliedRequest != id else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                query = request.text
+                appliedRequest = id
+            }
+        }
+        // When the selected item leaves the list (trashed, restored, deleted, filtered out), select its neighbour
+        // so the list and the detail never disagree.
+        .onChange(of: list.ids) { old, new in
+            guard let selected = model.selectedID, !new.contains(selected) else { return }
+            let at = old.firstIndex(of: selected) ?? 0
+            model.selectedID = new.isEmpty ? nil : new[min(at, new.count - 1)]
+        }
         .onChange(of: list.ids, initial: true) { _, shown in keepListedPicks(shown) } // also on coming back
         // Leaving the list for another page (Generator, Send…) drops it too: the Item menu's ⌘⌫ mustn't reach items
         // that aren't on screen.
@@ -3225,8 +3293,7 @@ struct ItemRow: View {
         }
         .padding(9)
         .background {
-            if InterfaceStyle.shared.prefersSimple { Color.clear // the standard table draws its own selection
-            } else if isSelected {
+            if isSelected {
                 RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.rowSelected)
                     .chromeShadow(color: .black.opacity(0.12), radius: 9, y: 6)
             } else if hovered {
@@ -4550,6 +4617,24 @@ private struct AttachmentsSection: View {
     }
 }
 
+/// A shadow that belongs to the app's chrome: a selected row, a card, a floating control.
+struct ChromeShadow: ViewModifier {
+    var color: Color
+    var radius: CGFloat
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content.shadow(color: color, radius: radius, x: x, y: y)
+    }
+}
+
+extension View {
+    func chromeShadow(color: Color, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View {
+        modifier(ChromeShadow(color: color, radius: radius, x: x, y: y))
+    }
+}
+
 /// One look for every header control: the same fill, hairline edge and soft shadow.
 struct HeaderChrome: ViewModifier {
     enum Shape { case capsule, circle }
@@ -4568,9 +4653,6 @@ struct HeaderChrome: ViewModifier {
     /// Dark: a quiet translucent fill. Light: glass — a bright top edge fading to a faint shade below, and a soft
     /// shadow like the cards'. Composited as one layer so the toolbar's vibrancy can't wash the edge and fill out.
     private func chrome<S: InsettableShape>(_ content: Content, _ shape: S, dark: Bool) -> AnyView {
-        let simple = InterfaceStyle.shared.prefersSimple
-        // The simple interface puts the control on the system's own Liquid Glass, as standard controls are.
-        if simple { return AnyView(content.glassEffect(.regular, in: shape)) }
         let fill = dark ? Color.white.opacity(hovering ? 0.14 : 0.10) : Color.white.opacity(hovering ? 0.95 : 0.78)
         return AnyView(content
             .background {

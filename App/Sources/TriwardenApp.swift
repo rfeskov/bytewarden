@@ -68,6 +68,8 @@ struct TriwardenApp: App {
             demo.phase = .vault
             _model = State(initialValue: demo)
             DemoShots.runIfRequested(demo)
+            Bench.runSearchIfRequested(demo)
+            Bench.runCodesIfRequested(demo)
         }
         #endif
     }

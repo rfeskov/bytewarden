@@ -16,6 +16,9 @@ extension IconStore {
     /// Preserve the existing key, encrypted files, and keyed file names across upgrades.
     private static func cacheKey() -> SymmetricKey {
         let service = "io.github.sinhong2011.triwarden.iconcache"
+        // A benchmark run (`--bench-…`) runs unattended, often on an unsigned build that the Keychain would ask about
+        // first: a key for this launch only.
+        if CommandLine.arguments.contains(where: { $0.hasPrefix("--bench") }) { return SymmetricKey(size: .bits256) }
         if let data = Keychain.read(service: service), data.count == 32 { return SymmetricKey(data: data) }
         let key = SymmetricKey(size: .bits256)
         Keychain.write(key.withUnsafeBytes { Data($0) }, service: service)

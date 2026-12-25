@@ -249,15 +249,17 @@ struct VaultSearchField: View {
                 }
                 .onSubmit { promote(finishedOnly: false) }
                 .onChange(of: query) { pick = 0; promote(finishedOnly: true) }
-            if !query.isEmpty {
-                Button { query = ""; focused.wrappedValue = true } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.plain)
-                .help(Text("Clear Search"))
-                .accessibilityLabel(Text("Clear Search"))
-                .transition(.opacity.combined(with: .scale(scale: 0.6)))
+            // Always here, only invisible while the field is empty: a view that comes and goes makes the window measure
+            // its whole ideal size on that keystroke (about 10 ms with the vault on screen).
+            Button { query = ""; focused.wrappedValue = true } label: {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(.tertiary)
             }
+            .buttonStyle(.plain)
+            .disabled(query.isEmpty)
+            .opacity(query.isEmpty ? 0 : 1)
+            .help(Text("Clear Search"))
+            .accessibilityLabel(Text("Clear Search"))
+            .accessibilityHidden(query.isEmpty)
         }
         .padding(.horizontal, 12)
         .frame(height: 32)
