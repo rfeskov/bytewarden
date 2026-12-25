@@ -16,7 +16,7 @@
   <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · Deutsch ·
   <a href="README.tr.md">Türkçe</a>
   <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> ·
-  Deutsch · <a href="README.pl.md">Polski</a>
+  Deutsch · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -48,6 +48,8 @@ brew install --cask sinhong2011/tap/triwarden
 
 Über die Schaltfläche oben kannst du die neueste signierte und von Apple notarisierte DMG direkt herunterladen. Unter **Einstellungen › Über** kannst du nach signierten Updates suchen. Die automatische Suche und Installation sind optional.
 
+**Browser-Erweiterung:** Die Safari-Version ist in der App enthalten. Chrome, Edge und Brave: [Chrome Web Store](https://chromewebstore.google.com/detail/triwarden/deiehcliaaoigminkkbnjlgmaoagimdm). Firefox und Zen: [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/triwarden/).
+
 ## Erste Schritte
 
 1. Öffne Triwarden, wähle deinen Vaultwarden-Server, Bitwarden US oder Bitwarden EU und melde dich mit deinem bestehenden Konto an.
@@ -65,12 +67,13 @@ brew install --cask sinhong2011/tap/triwarden
 
 - Verwalte Logins, sichere Notizen, Karten, Identitäten, SSH-Schlüssel, Bankkonten, Führerscheine und Reisepässe mit Ordnern, Favoriten, benutzerdefinierten Feldern, Anhängen, Archiv und Papierkorb.
 - Nutze mehrere Vaultwarden- oder Bitwarden-Konten gleichzeitig, einschließlich gemeinsamer Tresore und Sammlungen, mit direkter Synchronisierung über WebSocket. Die Anmeldung per Passwort, Zwei-Schritt-Anmeldung und Single Sign-On (SSO) werden unterstützt.
+- Seit v0.15.1 unterstützt Triwarden sowohl die Bitwarden-Verschlüsselung V1 als auch V2. Du kannst deinen bisherigen Server und dein Master-Passwort weiterverwenden. Eine manuelle Migration ist nicht nötig.
 - Durchsuche alle Tresore und filtere nach Typ, Ordner, Favoriten, Einmalcodes, Passkeys oder Watchtower-Problemen.
 - Füge im Eintragseditor Anhänge hinzu, lade sie herunter oder entferne sie. Beim Erstellen eines Logins aus dem aktiven Browser-Tab werden Name und Website automatisch übernommen.
 
 **Schneller Zugriff**
 
-- Nutze die Befehlspalette aus jeder App, um Einträge zu finden, deren Daten zu kopieren oder Benutzernamen und Passwörter automatisch einzugeben.
+- Nutze die Befehlspalette aus jeder App, um Einträge oder Einstellungen zu finden, Daten zu kopieren oder Benutzernamen und Passwörter automatisch einzugeben.
 - Konfiguriere globale Kurzbefehle und greife über die Menüleiste auf passende Logins, Einmalcodes und den Generator zu.
 - Die Browser-Erweiterung füllt Logins aus und speichert sie nach deiner Zustimmung in der App. Sie unterstützt Safari, Chrome, Edge, Brave, Arc und Firefox sowie Vivaldi, Opera, Helium, Zen, LibreWolf und die meisten anderen Chromium- oder Firefox-basierten Browser (über die Einstellungen verbinden). Bei Registrierungsformularen schlägt sie ein starkes Passwort und deine E-Mail-Adresse oder eine private Adresse wie `du+tag@` vor. Anschließend fragt sie direkt auf der Seite, ob du den Login speichern möchtest. Die Anmeldung mit Passkeys erfolgt über die systemweite AutoFill-Funktion von macOS. Die Browser-Erweiterung unterstützt diese Anmeldung noch nicht.
 
@@ -78,9 +81,9 @@ brew install --cask sinhong2011/tap/triwarden
 
 - Die systemweite AutoFill-Funktion unterstützt Passwörter, Passkeys und Einmalcodes. Entsperre deinen Tresor mit Touch ID oder PIN.
 - Kopierte vertrauliche Daten werden automatisch aus der Zwischenablage gelöscht. Der SSH-Agent kann Git-Commits mit den SSH-Schlüsseln aus deinem Tresor signieren.
-- Triwarden lässt sich bei Screenshots, Bildschirmaufzeichnungen und Bildschirmfreigaben ausblenden. Selbst gehostete Server können private Zertifizierungsstellen und zusätzliche HTTP-Header wie Cloudflare Access verwenden.
+- Triwarden lässt sich bei Screenshots, Bildschirmaufzeichnungen und Bildschirmfreigaben ausblenden und bietet in „Einstellungen › Allgemein“ eigene Modi für „Bewegung reduzieren“ und „Transparenz reduzieren“. Selbst gehostete Server können private Zertifizierungsstellen und zusätzliche HTTP-Header wie Cloudflare Access verwenden.
 - Watchtower erkennt schwache, wiederverwendete und kompromittierte Passwörter, Logins über unverschlüsseltes HTTP sowie Websites, auf denen die Zwei-Schritt-Anmeldung noch nicht eingerichtet ist. Beim Bereinigen wiederverwendeter Passwörter wirst du durch den Vorgang geführt. Wähle den Login aus, den du behalten möchtest, und ändere oder entferne die übrigen.
-- Zwei-Schritt-Anmeldung, Geräteverwaltung, Notfallzugriff, Send, Generatoren für Passwörter und Benutzernamen sowie zahlreiche Import- und Exportformate, darunter eine passwortgeschützte KeePass-Datenbank (.kdbx), die sich in KeePassXC, KeePassium und Strongbox öffnen lässt.
+- Zwei-Schritt-Anmeldung, Geräteverwaltung, Notfallzugriff, Send (Text, Dateien und Tresoreinträge), Generatoren für Passwörter und Benutzernamen sowie zahlreiche Import- und Exportformate, darunter eine passwortgeschützte KeePass-Datenbank (.kdbx), die sich in KeePassXC, KeePassium und Strongbox öffnen lässt.
 
 Im [englischen README](README.md) und in der [Roadmap](docs/ROADMAP.md) findest du die vollständige Funktionsübersicht und die bekannten Einschränkungen.
 
@@ -119,9 +122,11 @@ Mit `make` erhältst du eine Übersicht aller Befehle. Häufig verwendet werden 
 
 ## Sicherheit, Bedienungshilfen und Sprachen
 
-Dein Master-Passwort und die entschlüsselten Tresorschlüssel verlassen den Mac nie. Der Server erhält ausschließlich verschlüsselte Tresordaten. Details, das Bedrohungsmodell und Informationen zur vertraulichen Meldung von Schwachstellen findest du in [SECURITY.md](SECURITY.md).
+Dein Master-Passwort und die entschlüsselten Tresorschlüssel verlassen den Mac nie. Triwarden verschlüsselt die Tresorinhalte vor dem Hochladen auf deinem Mac. Details, das Bedrohungsmodell und Informationen zur vertraulichen Meldung von Schwachstellen findest du in [SECURITY.md](SECURITY.md).
 
-Triwarden bietet VoiceOver-Beschriftungen und Tastaturkurzbefehle und unterstützt die macOS-Einstellungen „Kontrast erhöhen“ und „Bewegung reduzieren“. Die App ist auf Englisch, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski und ไทย verfügbar. Bekannte Einschränkungen sind in [ACCESSIBILITY.md](ACCESSIBILITY.md) dokumentiert.
+Bei der Anmeldung mit Passwort und bei der Synchronisierung von V2-Konten prüft Triwarden die Signaturen der Sicherheitsversion des Kontos und des öffentlichen Schlüssels. Schlägt die Prüfung fehl, bricht Triwarden die Anmeldung oder Synchronisierung ab.
+
+Triwarden bietet VoiceOver-Beschriftungen und Tastaturkurzbefehle und unterstützt die macOS-Einstellungen „Kontrast erhöhen“ und „Bewegung reduzieren“. Die App ist auf Englisch, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська und ไทย verfügbar. Bekannte Einschränkungen sind in [ACCESSIBILITY.md](ACCESSIBILITY.md) dokumentiert.
 
 ## Support und Mitarbeit
 

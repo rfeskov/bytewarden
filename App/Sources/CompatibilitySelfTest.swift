@@ -24,6 +24,73 @@ enum CompatibilitySelfTest {
                 func enc(_ value: String) throws -> String {
                     try EncString.encrypt(Data(value.utf8), with: key).description
                 }
+                let blobSync = try JSONSerialization.data(withJSONObject: [
+                    "profile": ["id": "user", "email": "user@example.com", "key": ""],
+                    "ciphers": [["id": "blob", "type": 1, "name": NSNull(), "data": #"{"format_version":1}"#,
+                                 "login": ["password": try enc("not usable")]]] as [[String: Any]]
+                ] as [String: Any])
+                let blobVault = try VaultDecoder.decode(blobSync, userKey: key)
+                check(blobVault.items.first?.kind == .unsupported && blobVault.items.first?.password == nil
+                      && blobVault.rawCiphers["blob"] != nil, "opaque sync item stays read-only and out of credentials")
+                let sealedBlob = try DataEnvelope.sealBlob(.map([
+                    (.text("version"), .text("1")),
+                    (.text("content"), .map([
+                        (.text("name"), .text("Sealed EU Login")),
+                        (.text("notes"), .text("V2 note")),
+                        (.text("typeData"), .map([
+                            (.text("type"), .text("login")),
+                            (.text("username"), .text("eu@example.com")),
+                            (.text("password"), .text("s3cr3t")),
+                            (.text("uris"), .array([.map([(.text("uri"), .text("https://eu.example.com")), (.text("match"), .null)])])),
+                        ])),
+                    ])),
+                ]), wrappingKey: key)
+                let sealedSync = try JSONSerialization.data(withJSONObject: [
+                    "profile": ["id": "user", "email": "user@example.com", "key": ""],
+                    "ciphers": [["id": "sealed-1", "type": 1, "name": NSNull(), "data": sealedBlob, "favorite": false]] as [[String: Any]]
+                ] as [String: Any])
+                let sealedVault = try VaultDecoder.decode(sealedSync, userKey: key)
+                let sealedItem = sealedVault.items.first
+                check(sealedItem?.kind == .login && sealedItem?.name == "Sealed EU Login"
+                      && sealedItem?.username == "eu@example.com" && sealedItem?.password == "s3cr3t"
+                      && sealedItem?.host == "eu.example.com" && sealedItem?.notes == "V2 note",
+                      "V2 sealed cipher blob decodes into a readable login item")
+                let editedRaw = try CipherEditor.updatedCipher(raw: sealedVault.rawCiphers["sealed-1"]!,
+                                                               edit: CipherEdit(name: "Sealed EU Login 2", password: "new-secret"),
+                                                               key: key)
+                let editedCipher = try JSONSerialization.jsonObject(with: editedRaw) as! [String: Any]
+                let editedSync = try JSONSerialization.data(withJSONObject: [
+                    "profile": ["id": "user", "email": "user@example.com", "key": ""],
+                    "ciphers": [editedCipher]
+                ] as [String: Any])
+                let editedItem = try VaultDecoder.decode(editedSync, userKey: key).items.first
+                check(editedCipher["name"] is NSNull && editedItem?.name == "Sealed EU Login 2"
+                      && editedItem?.password == "new-secret" && editedItem?.passwordHistory.first?.password == "s3cr3t",
+                      "editing a V2 sealed cipher re-seals data and keeps history")
+                let sendMaterial = try SendCrypto.newKeyMaterial()
+                let sendKey = try SendCrypto.key(from: sendMaterial)
+                let itemSendBlob = try CipherBlob(kind: .login, edit: CipherEdit(name: "Shared Item", username: "bob", password: "pw")).seal(key: sendKey)
+                let itemSendSync = try JSONSerialization.data(withJSONObject: [
+                    "profile": ["id": "user", "email": "user@example.com", "key": ""],
+                    "ciphers": [] as [Any],
+                    "sends": [[
+                        "id": "send-item-1", "accessId": "acc1", "type": 2,
+                        "name": try EncString.encrypt(Data("Shared Item".utf8), with: sendKey).description,
+                        "key": try EncString.encryptBytes(sendMaterial, with: key).description,
+                        "data": ["encryptionVersion": 1, "data": itemSendBlob],
+                    ] as [String: Any]]
+                ] as [String: Any])
+                let decodedSend = try VaultDecoder.decode(itemSendSync, userKey: key).sends.first
+                check(decodedSend?.kind == .item && decodedSend?.itemFields.contains { $0.value == "bob" } == true
+                      && decodedSend?.itemFields.contains { $0.secret && $0.value == "pw" } == true,
+                      "Item Send unseals its V2 cipher blob into readable fields")
+                let multi = Set(["a", "c", "b"])
+                check(VaultItemDrag.itemIDs(dragging: "b", multiSelection: multi, ordered: ["a", "b", "c", "d"]) == ["a", "b", "c"]
+                      && VaultItemDrag.count(dragging: "b", multiSelection: multi) == 3,
+                      "dragging a multi-selected item carries all selected items in list order")
+                check(VaultItemDrag.itemIDs(dragging: "d", multiSelection: multi, ordered: ["a", "b", "c", "d"]) == ["d"]
+                      && VaultItemDrag.count(dragging: "d", multiSelection: multi) == 1,
+                      "dragging an unselected item carries only that item")
                 let preset = APIKeyTemplate.fields
                 check(preset.contains { $0.name == APIKeyTemplate.environmentField && $0.kind == .text && $0.value == "API_KEY" },
                       "new API keys include an explicit default variable")
@@ -138,8 +205,39 @@ enum CompatibilitySelfTest {
                 check(AccountStore.loadCache(account.id) == data, "rejected operations leave encrypted cache unchanged")
 
                 let model = AppModel()
+                let browser = ForegroundContext(app: "Safari", bundleID: "com.apple.Safari", pid: 0, host: "example.com")
+                model.items = (0..<9).map { i in
+                    VaultItem(id: "site-\(i)", name: "Example", username: nil, host: nil, password: nil,
+                              totp: nil, notes: nil, uris: ["https://other.test", "https://login.example.com"],
+                              favorite: false, isDeleted: i == 0, archived: i == 1 ? .now : nil)
+                }
+                let expectedIDs = (2...7).map { "site-\($0)" }
+                check(browser.items(in: model).map(\.id) == expectedIDs, "first six live logins match a secondary URI")
+                check(browser.items(in: model).map(\.id) == expectedIDs, "cached front-tab matches preserve order")
+                model.items[2].isDeleted = true
+                check(browser.items(in: model).first?.id == "site-3", "deleting an item invalidates front-tab matches")
+                var other = browser
+                other.host = nil
+                check(other.items(in: model).isEmpty, "pending tab lookup offers no stale logins")
+                other.host = "unrelated.test"
+                check(other.items(in: model).isEmpty, "another site cannot reuse front-tab matches")
+                model.items = []
+                check(model.frontTabMatches == nil && browser.items(in: model).isEmpty, "clearing the vault drops matches")
                 model.items = decoded.items
                 model.previewUnlocked = true
+                model.foreground = browser
+                model.foregroundPinned = true
+                let palette = QuickSearchController(model: model)
+                palette.show()
+                let panel = NSApp.windows.first { $0 is QuickSearchPanel && $0.isVisible }
+                palette.close()
+                check(panel?.isVisible == false, "palette releases the window synchronously")
+                palette.show()
+                try await Task.sleep(for: .milliseconds(150))
+                check(panel?.isVisible == true, "a rapid reopen survives the previous dismissal")
+                palette.close()
+                model.foregroundPinned = false
+                model.foreground = nil
                 model.beginEditing(EditRequest(mode: .edit(item)))
                 check(model.editing == nil, "edit form cannot open")
                 model.beginEditing(EditRequest(mode: .clone(item)))
@@ -166,7 +264,31 @@ enum CompatibilitySelfTest {
                 // AutoFill PIN unlock (persistent + session bridge).
                 let pinAccount = SavedAccount(id: "autofill-pin", email: "pin@example.com", serverKind: "selfHosted",
                                               serverURL: "https://example.invalid", kdf: .pbkdf2(iterations: 600_000), protectedUserKey: "")
-                AccountStore.save(pinAccount)
+                for salt in [nil, "CaseSensitiveABcd1234"] as [String?] {
+                    var saved = pinAccount
+                    saved.passwordSalt = salt
+                    saved.protectedUserKey = try MasterPasswordChange(email: saved.email, newPassword: "fixture",
+                                                                      kdf: saved.kdf, userKey: key, salt: salt).protectedUserKey
+                    try AccountStore.saveForLogin(saved)
+                    check(AccountStore.unlock(saved.id, password: "fixture")?.combined == key.combined,
+                          salt == nil ? "offline unlock with legacy email" : "offline unlock with saved server salt")
+                }
+                try AccountStore.saveForLogin(pinAccount)
+                check(AppModel().accounts.contains { $0.id == pinAccount.id },
+                      "Settings lists the signed-in account after reloading from disk")
+                // Make a regular file occupy the account directory to simulate a refused write.
+                var blocked = pinAccount
+                blocked.id = UUID().uuidString
+                let obstruction = AccountStore.metadataURL(blocked.id)
+                try Data().write(to: obstruction)
+                defer { try? FileManager.default.removeItem(at: obstruction) }
+                do {
+                    try AccountStore.saveForLogin(blocked)
+                    check(false, "a failed account write must stop sign-in")
+                } catch {
+                    check(!AccountStore.accounts().contains { $0.id == blocked.id },
+                          "a failed account write stops sign-in without a phantom account")
+                }
                 defer {
                     AccountStore.erase(pinAccount.id)
                     SessionPINBridge.stop()

@@ -16,7 +16,7 @@
   <a href="README.es.md">Español</a> ·
   <a href="README.de.md">Deutsch</a> ·
   <a href="README.tr.md">Türkçe</a>
-  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a>
+  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -49,6 +49,8 @@ brew install --cask sinhong2011/tap/triwarden
 
 您也可以按上方的下載按鈕，取得已簽署並公證的最新版 DMG。您可在「設定 › 關於」檢查已簽署的更新；自動檢查與安裝須自行開啟。
 
+**瀏覽器擴充功能：**Safari 版隨 App 提供。Chrome、Edge 與 Brave：[Chrome 線上應用程式商店](https://chromewebstore.google.com/detail/triwarden/deiehcliaaoigminkkbnjlgmaoagimdm)。Firefox 與 Zen：[Firefox 附加元件](https://addons.mozilla.org/firefox/addon/triwarden/)。
+
 ## 開始使用
 
 1. 開啟 Triwarden，選擇您的 Vaultwarden 伺服器、Bitwarden US 或 Bitwarden EU，然後登入現有帳戶。
@@ -66,12 +68,13 @@ brew install --cask sinhong2011/tap/triwarden
 
 - 管理登入資料、安全筆記、信用卡、身分資料、SSH 金鑰、銀行帳戶、駕照與護照，並支援資料夾、收藏、自訂欄位、附件、封存區及垃圾桶。
 - 同時使用多個 Vaultwarden 或 Bitwarden 帳戶，包括共享密碼庫與集合；透過 WebSocket 即時同步。支援密碼、雙重驗證與單一登入（SSO）。
+- 自 v0.15.1 起，Triwarden 支援 Bitwarden V1 和 V2 加密格式。您可以沿用原本的伺服器和主密碼，無須手動遷移密碼庫。
 - 搜尋所有密碼庫，以類型、資料夾、收藏、一次性密碼、通行密鑰及 Watchtower 問題篩選結果。
 - 在項目編輯器中新增、下載或移除附件；從目前瀏覽器分頁新增登入資料時，自動預填網站資訊。
 
 **快速取用**
 
-- 在任何 App 中使用指令面板尋找項目、複製資料或自動輸入使用者名稱與密碼。
+- 在任何 App 中使用指令面板尋找項目、跳轉設定、複製資料或自動輸入使用者名稱與密碼。
 - 自訂全域快速鍵，從選單列面板查看相關登入資料、一次性密碼及密碼產生器。
 - 瀏覽器擴充功能可在 App 內核准後填寫及儲存登入資料，支援 Safari、Chrome、Edge、Brave、Arc 與 Firefox，以及 Vivaldi、Opera、Helium、Zen、LibreWolf 等大多數以 Chromium 或 Firefox 為基礎的瀏覽器（在設定中連接）。在註冊表單上，它會建議高強度密碼與你的電子郵件或私人地址（`you+tag@`），並在頁面內詢問「要儲存此登入資料嗎？」。通行密鑰登入使用 macOS 系統自動填寫；瀏覽器擴充功能目前尚未處理通行密鑰登入。
 
@@ -79,9 +82,9 @@ brew install --cask sinhong2011/tap/triwarden
 
 - 系統自動填寫支援密碼、通行密鑰與一次性密碼；可使用 Touch ID 或 PIN 解鎖。
 - 已複製的機密資料會自動從剪貼簿清除；SSH agent 可使用密碼庫中的 SSH 金鑰簽署 Git 提交。
-- 可在螢幕分享、錄影與截圖時隱藏 Triwarden；自架伺服器可使用私人 CA 與 Cloudflare Access 等額外請求標頭。
+- 可在螢幕分享、錄影與截圖時隱藏 Triwarden，並可在「設定 › 一般」開啟 App 內減少動態效果與減少透明度模式；自架伺服器可使用私人 CA 與 Cloudflare Access 等額外請求標頭。
 - Watchtower 會找出弱密碼、重複使用、外洩及不安全的密碼，並提示尚未啟用雙重驗證的網站。重複使用的密碼可依引導整理：選出要保留的登入資料，再變更或刪除其餘項目。
-- 支援雙重驗證、裝置管理、緊急存取、Send、密碼與使用者名稱產生器，以及多種匯入／匯出格式；也可匯出為受密碼保護的 KeePass（.kdbx）資料庫，以 KeePassXC、KeePassium 與 Strongbox 開啟。
+- 支援雙重驗證、裝置管理、緊急存取、Send（文字、檔案與密碼庫項目）、密碼與使用者名稱產生器，以及多種匯入／匯出格式；也可匯出為受密碼保護的 KeePass（.kdbx）資料庫，以 KeePassXC、KeePassium 與 Strongbox 開啟。
 
 完整功能與限制請參閱[英文 README](README.md)及[產品路線圖](docs/ROADMAP.md)。
 
@@ -120,9 +123,11 @@ make run
 
 ## 安全性、輔助使用與語言
 
-您的主密碼與金鑰不會離開這部 Mac；伺服器只會收到加密資料。詳情與漏洞回報方式請參閱 [SECURITY.md](SECURITY.md)。
+使用主密碼登入或同步 V2 帳戶時，Triwarden 會驗證帳戶安全版本與公開金鑰的數位簽章。若驗證失敗，Triwarden 會停止登入或拒絕此次同步。
 
-Triwarden 提供 VoiceOver 標籤、鍵盤快速鍵、增加對比與減少動態效果支援。App 支援 English、Deutsch、繁體中文、粵語、简体中文、日本語、한국어、Français、Español、Polski 及ไทย；已知限制請參閱 [ACCESSIBILITY.md](ACCESSIBILITY.md)。
+您的主密碼不會離開這部 Mac，密碼庫內容會在上傳前於 Mac 上加密。詳情與漏洞回報方式請參閱 [SECURITY.md](SECURITY.md)。
+
+Triwarden 提供 VoiceOver 標籤、鍵盤快速鍵、增加對比與減少動態效果支援。App 支援 English、Deutsch、繁體中文、粵語、简体中文、日本語、한국어、Français、Español、Polski、Українська 及ไทย；已知限制請參閱 [ACCESSIBILITY.md](ACCESSIBILITY.md)。
 
 ## 支援與貢獻
 

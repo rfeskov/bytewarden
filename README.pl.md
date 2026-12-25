@@ -14,7 +14,7 @@
   <a href="README.zh-HK.md">粵語</a> · <a href="README.zh-Hans.md">简体中文</a> ·
   <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> ·
   <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> ·
-  <a href="README.de.md">Deutsch</a> · Polski
+  <a href="README.de.md">Deutsch</a> · Polski · <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -46,6 +46,8 @@ brew install --cask sinhong2011/tap/triwarden
 
 Przyciskiem powyżej pobierzesz najnowszy podpisany i poświadczony notarialnie przez Apple plik DMG. W **Ustawienia › Informacje** możesz sprawdzić, czy są podpisane aktualizacje. Automatyczne sprawdzanie i instalowanie są opcjonalne.
 
+**Rozszerzenie przeglądarki:** wersja dla Safari jest dołączona do aplikacji. Chrome, Edge i Brave: [Chrome Web Store](https://chromewebstore.google.com/detail/triwarden/deiehcliaaoigminkkbnjlgmaoagimdm). Firefox i Zen: [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/triwarden/).
+
 ## Pierwsze kroki
 
 1. Otwórz Triwarden, wybierz swój serwer Vaultwarden, Bitwarden US lub Bitwarden EU i zaloguj się na istniejące konto.
@@ -63,12 +65,13 @@ Przyciskiem powyżej pobierzesz najnowszy podpisany i poświadczony notarialnie 
 
 - Zarządzaj danymi logowania, bezpiecznymi notatkami, kartami, tożsamościami, kluczami SSH, kontami bankowymi, prawami jazdy i paszportami, z folderami, ulubionymi, polami własnymi, załącznikami, archiwum i koszem.
 - Korzystaj z wielu kont Vaultwarden lub Bitwarden jednocześnie, łącznie z sejfami współdzielonymi i kolekcjami, z bieżącą synchronizacją przez WebSocket. Obsługiwane jest logowanie hasłem, logowanie dwuetapowe i jednokrotne logowanie (SSO).
+- Od wersji 0.15.1 Triwarden obsługuje szyfrowanie Bitwarden V1 i V2. Możesz nadal korzystać z tego samego serwera i hasła głównego bez ręcznej migracji danych.
 - Przeszukuj wszystkie sejfy i filtruj według typu, folderu, ulubionych, kodów jednorazowych, kluczy dostępu lub problemów wykrytych przez Watchtower.
 - Dodawaj, pobieraj i usuwaj załączniki w edytorze elementu. Nowy login utworzony z aktywnej karty przeglądarki od razu dostaje jej nazwę i adres.
 
 **Szybki dostęp**
 
-- Paleta poleceń działa z każdej aplikacji: znajdziesz w niej elementy, skopiujesz ich dane albo automatycznie wpiszesz nazwę użytkownika i hasło.
+- Paleta poleceń działa z każdej aplikacji: znajdziesz w niej elementy lub ustawienia, skopiujesz ich dane albo automatycznie wpiszesz nazwę użytkownika i hasło.
 - Ustaw globalne skróty klawiszowe i sięgaj z paska menu po pasujące loginy, kody jednorazowe i generator.
 - Rozszerzenie przeglądarki wypełnia loginy i po twojej zgodzie zapisuje je w aplikacji. Obsługuje Safari, Chrome, Edge, Brave, Arc i Firefox, a także Vivaldi, Opera, Helium, Zen, LibreWolf i większość innych przeglądarek opartych na Chromium lub Firefoksie (połączysz je w Ustawieniach). Przy formularzach rejestracji proponuje silne hasło oraz twój adres e-mail lub adres prywatny, np. `ty+tag@`. Potem pyta bezpośrednio na stronie, czy zapisać login. Logowanie kluczami dostępu odbywa się przez systemowe Autouzupełnianie macOS. Rozszerzenie przeglądarki jeszcze go nie obsługuje.
 
@@ -76,9 +79,9 @@ Przyciskiem powyżej pobierzesz najnowszy podpisany i poświadczony notarialnie 
 
 - Systemowe Autouzupełnianie obsługuje hasła, klucze dostępu i kody jednorazowe. Sejf odblokujesz przez Touch ID lub kod PIN.
 - Skopiowane poufne dane są automatycznie usuwane ze schowka. Agent SSH może podpisywać commity Git kluczami SSH z twojego sejfu.
-- Triwarden można ukryć na zrzutach ekranu, nagraniach i podczas udostępniania ekranu. Serwery hostowane samodzielnie mogą używać prywatnych urzędów certyfikacji i dodatkowych nagłówków HTTP, np. Cloudflare Access.
+- Triwarden można ukryć na zrzutach ekranu, nagraniach i podczas udostępniania ekranu; w **Ustawienia › Ogólne** dostępne są też wbudowane tryby „Ogranicz ruch” i „Ogranicz przezroczystość”. Serwery hostowane samodzielnie mogą używać prywatnych urzędów certyfikacji i dodatkowych nagłówków HTTP, np. Cloudflare Access.
 - Watchtower wykrywa słabe, powtórzone i ujawnione hasła, loginy przez nieszyfrowane HTTP oraz strony, na których nie masz jeszcze logowania dwuetapowego. Porządkowanie powtórzonych haseł prowadzi cię krok po kroku: wybierasz login, który zostaje, a pozostałe zmieniasz lub usuwasz.
-- Logowanie dwuetapowe, zarządzanie urządzeniami, dostęp awaryjny, Send, generatory haseł i nazw użytkowników oraz wiele formatów importu i eksportu, w tym chroniona hasłem baza KeePass (.kdbx), którą otworzysz w KeePassXC, KeePassium i Strongbox.
+- Logowanie dwuetapowe, zarządzanie urządzeniami, dostęp awaryjny, Send (tekst, pliki i elementy sejfu), generatory haseł i nazw użytkowników oraz wiele formatów importu i eksportu, w tym chroniona hasłem baza KeePass (.kdbx), którą otworzysz w KeePassXC, KeePassium i Strongbox.
 
 Pełną listę funkcji i znane ograniczenia znajdziesz w [angielskim README](README.md) i w [planie rozwoju](docs/ROADMAP.md).
 
@@ -117,9 +120,11 @@ make run
 
 ## Bezpieczeństwo, dostępność i języki
 
-Hasło główne i odszyfrowane klucze sejfu nigdy nie opuszczają Maca. Serwer otrzymuje wyłącznie zaszyfrowane dane sejfu. Szczegóły, model zagrożeń i zasady poufnego zgłaszania podatności znajdziesz w [SECURITY.md](SECURITY.md).
+Hasło główne i odszyfrowane klucze sejfu nigdy nie opuszczają Maca. Triwarden szyfruje zawartość sejfu na Macu przed wysłaniem jej na serwer. Szczegóły, model zagrożeń i zasady poufnego zgłaszania podatności znajdziesz w [SECURITY.md](SECURITY.md).
 
-Triwarden ma etykiety VoiceOver i skróty klawiszowe oraz obsługuje ustawienia macOS „Zwiększ kontrast” i „Ogranicz ruch”. Aplikacja jest dostępna w językach: English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski i ไทย. Znane ograniczenia opisuje [ACCESSIBILITY.md](ACCESSIBILITY.md).
+Przy logowaniu hasłem i synchronizacji kont V2 Triwarden weryfikuje podpisy wersji bezpieczeństwa konta i klucza publicznego. Jeśli weryfikacja się nie powiedzie, Triwarden przerywa logowanie lub synchronizację.
+
+Triwarden ma etykiety VoiceOver i skróty klawiszowe oraz obsługuje ustawienia macOS „Zwiększ kontrast” i „Ogranicz ruch”. Aplikacja jest dostępna w językach: English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська i ไทย. Znane ograniczenia opisuje [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ## Wsparcie i współpraca
 

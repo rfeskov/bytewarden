@@ -20,7 +20,7 @@
   <a href="README.es.md">Español</a> ·
   <a href="README.de.md">Deutsch</a> ·
   <a href="README.tr.md">Türkçe</a>
-  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a>
+  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -53,6 +53,8 @@ Or download the signed, notarized DMG from the [latest release](https://github.c
 Triwarden can check for signed updates in **Settings › About**. Automatic checks and installation are opt-in.
 Homebrew users can update with `brew upgrade --cask triwarden`.
 
+**Browser extension:** Safari's comes with the app. Chrome, Edge and Brave: [Chrome Web Store](https://chromewebstore.google.com/detail/triwarden/deiehcliaaoigminkkbnjlgmaoagimdm). Firefox and Zen: [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/triwarden/).
+
 ## Start here
 
 1. Open Triwarden and choose your Vaultwarden server, Bitwarden US or Bitwarden EU. Sign in with your existing account.
@@ -76,10 +78,12 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
   password history, clone, and "ask for master password" on sensitive items. Add, rename, replace, download and remove attachments in the item editor.
 - Several accounts at once, across servers: self-hosted Vaultwarden or Bitwarden, and Bitwarden cloud (US and EU).
   Password, two-step and single sign-on (SSO) login are supported.
+- Support for both Bitwarden V1 and V2 encryption since v0.15.1. You can keep your existing server and
+  master password. No manual vault migration is needed.
 - Shared vaults (Bitwarden organizations) and their shared folders (collections): a Vaults section (My vault and
   each shared vault; ⌘-click to see several together), shared folders nested like your own, move items into a shared vault, change shared folders, event logs for admins; live
   sync over WebSocket.
-- Pick many items (⌘-click, ⇧-click, ⌘A) to move, archive, trash or restore them at once.
+- Pick many items (⌘-click, ⇧-click, ⌘A) to move (or drag into a folder), archive, trash or restore them at once.
 - Item history: when it was created and last edited, when its password changed, and its earlier passwords.
 - Works offline from the encrypted cache; edits go straight to the server.
 - Future item types remain visible and read-only, with their encrypted data preserved. Writes and exports
@@ -90,10 +94,10 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
   one-time code, passkey and Watchtower issue. Pick them from the filter menu or type them — `type:card`, `has:otp`,
   `#Work` — with suggestions as you type; ⌫ takes the last one off. See [Search](docs/search.md).
 - Every shortcut on one page: Help › Keyboard Shortcuts (⌃⇧/).
-- A command palette from anywhere (⇧⌘Space in any app, Triwarden included, or a shortcut you choose) to find any item or run any
+- A command palette from anywhere (⇧⌘Space in any app, Triwarden included, or a shortcut you choose) to find any item, jump to a setting, or run any
   command. Called over a browser or an app, it puts that page's (or app's) logins first, and ↵ types the username
   and password in, like KeePass auto-type (⌃↵ username, ⌥↵ password, ⇧ also submits). The menu bar panel shows the
-  page's logins too.
+  page's logins too. A login whose first website is `ssh://root@web-1` is a server: ⌘O connects to it.
 - Global shortcuts you set in Settings › Shortcuts: the palette, fill the page or app you're in (⌥⌘\\ types its
   only login), show the window, copy a new password, lock. Menu shortcuts change in System Settings like any app's.
 - A menu bar panel with the item you need, one-time codes and the generator.
@@ -112,7 +116,10 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
   (connect them in Settings). On sign-up forms it suggests a strong password and your email or a private
   `you+tag@` address, then asks "Save this login?" in the page.
   Passkey sign-in uses macOS System AutoFill; it is not yet handled by the browser extension.
-- App Intents and Shortcuts; a `tw` command-line tool; and an option to hide Triwarden from screenshots, recordings and screen sharing.
+- When a site has no login, search the whole vault from the page: fill once, or fill and remember the site
+- Logins match their whole base domain, as in Bitwarden (`www.example.com` fills on `login.example.com`), with match
+  detection per website: base domain, host, exact, starts with, regular expression or never
+- App Intents and Shortcuts; a `tw` command-line tool; in-app Reduce motion and Reduce transparency modes in Settings › General; and an option to hide Triwarden from screenshots, recordings and screen sharing.
 
 **Security tools**
 - Watchtower: weak, reused, breached and unsecured (http://) passwords, and sites that offer two-step login you
@@ -123,7 +130,7 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
   password or KDF, devices, sign out everywhere, and approve sign-ins from your other devices.
 - Emergency access: trusted contacts who can view or take over your vault after a wait you choose.
 - A generator for passwords, passphrases (EFF wordlist) and usernames, with history.
-- Send: share text or files with an encrypted link; edit it later and keep the same link.
+- Send: share text, files or vault items with an encrypted link; edit it later and keep the same link.
 - Self-hosted-server support for private certificate authorities and extra request headers such as Cloudflare Access tokens.
 - Import from Bitwarden, 1Password, LastPass, KeePass, Proton Pass, Dashlane, Apple Passwords, Chrome and Firefox;
   export in Bitwarden's formats, including password-protected JSON, or as a password-protected KeePass (.kdbx)
@@ -179,17 +186,58 @@ only then does the door take itself apart, and the screen parts like a vault's i
 
 ## Build from source
 
-Requirements: macOS 26, Xcode 26, [XcodeGen](https://github.com/yonaskolb/XcodeGen), Node.js and pnpm.
+Most people should install the signed release above. Build it yourself to read the code you run or to contribute.
+
+**You need:** macOS 26 (Tahoe) and Xcode 26 (from the App Store; open it once to install its components), plus
+[XcodeGen](https://github.com/yonaskolb/XcodeGen), Node.js and pnpm. No Apple developer account is needed.
 
 ```bash
+xcode-select --install                 # command-line tools, if you haven't already
 brew install xcodegen node pnpm
 ```
+
+**Build the latest release** (not `main`, which may contain unreleased work):
 
 ```bash
 git clone https://github.com/sinhong2011/triwarden.git
 cd triwarden
-make run        # generate the project, build and open the app
+git checkout "$(git describe --tags --abbrev=0)"   # newest release tag, e.g. v0.15.0
+make run                                           # generate the project, build and open the app
 ```
+
+The first build downloads Swift packages and takes a few minutes. The app is at
+`build/Build/Products/Debug/Triwarden.app`.
+
+**Check what you built.** Open **Settings › About**. Under **Updates** you should see the release version and the
+exact source, for example `v0.15.0`, with *Built from source*. A source build never offers to update itself, so it
+can't be replaced by a download you didn't check. To update, run `git fetch --tags`, check out the new tag, and
+`make run` again.
+
+**Signing.** Without the maintainer's Apple team, `make` signs the app for this Mac only (ad-hoc, `SIGNING=adhoc`).
+The app itself (vault, sync, editing, Watchtower, Send, import/export, the SSH agent, the `tw` command) is meant to
+work. Features that macOS only grants to apps signed by a registered developer don't: **Password AutoFill**, the
+**Safari extension**, and **Local API keys** profiles. For those, install the signed release. Contributors with their own Apple team can
+change `DEVELOPMENT_TEAM`, the bundle identifiers and the App Group in `project.yml`.
+
+<details>
+<summary>Common problems</summary>
+
+- **`xcodegen: command not found`** — run `brew install xcodegen`, then `make run` again.
+- **`xcode-select: error: tool 'xcodebuild' requires Xcode`** — install Xcode 26, then
+  `sudo xcode-select -s /Applications/Xcode.app`.
+- **`requires macOS 26` / SDK errors** — the app needs the macOS 26 SDK from Xcode 26; older Xcode versions can't
+  build it.
+- **Signing errors mentioning team `FX3VR69P5K`** — force an ad-hoc build with `make run SIGNING=adhoc`.
+- **macOS asks to let Triwarden use the login keychain** after a rebuild — each ad-hoc build has a new signature, so
+  macOS asks again before it reads your saved sign-in. Choose **Always Allow**.
+- **The installed app opens instead of your build** — `make run` quits other copies first; if `/Applications`
+  still wins, quit it and run `make run` again.
+- **Anything else** — the full log is in `build/build.log`. Please
+  [open an issue](https://github.com/sinhong2011/triwarden/issues/new/choose) with only the relevant error lines, after removing personal details.
+
+</details>
+
+### Development commands
 
 | Command | What it does |
 | --- | --- |
@@ -230,18 +278,32 @@ The program receives the selected keys and can retain or transmit them.
 Start with [Getting started](docs/local-api-keys-getting-started.md).
 See the [Terminal guide](docs/local-secrets-dx.md) for commands and [Local API credentials](docs/local-secrets.md) for security limits.
 
-## Security
+## Security & Privacy
 
-Your master password and decrypted vault keys never leave the Mac; the server only ever sees encrypted vault data.
-Touch ID protects a local encrypted copy of the vault key with a Secure Enclave key, while refresh tokens and custom
-server headers live in the Keychain. See [SECURITY.md](SECURITY.md) for the details, the threat model, and how
-to report a vulnerability privately.
+- **End-to-end encrypted.** Triwarden encrypts vault contents on your Mac before uploading them. Your master
+  password never leaves your Mac and is never written to disk.
+- **V2 account verification.** When you sign in with a password or sync a V2 account, Triwarden verifies
+  signatures on the account’s security version and public key. If verification fails, it stops sign-in or
+  rejects the incoming sync.
+- **Stored locally, protected by the Mac.** The offline cache stays encrypted. Touch ID unlock uses a Secure Enclave
+  key tied to your current fingerprints, and sign-in tokens live in the Keychain on this Mac only.
+- **No Triwarden servers, accounts or analytics.** The app talks to your own vault server. It contacts other
+  services only when you use the feature that needs them: leaked-password checks (5 characters of a hash) and the
+  2FA list in Watchtower, website icons from your server, and update checks you turn on.
+- **Off until you turn it on.** The SSH agent, the `tw` command, the browser extension, Auto-Type, update checks and
+  API-key tools do nothing until enabled. Each local connection checks the other side's code signature.
+- **Verifiable.** Releases are built by GitHub Actions from tagged commits, signed with a Developer ID (team
+  `FX3VR69P5K`) and notarized by Apple. Updates carry an EdDSA signature the app checks before installing.
+
+Read [How Triwarden keeps your vault safe](docs/security-overview.md) for the plain-language explanation, every
+network connection, the permissions macOS asks for, and how to verify your copy. [SECURITY.md](SECURITY.md) has the
+technical reference and threat model, and explains how to report a vulnerability privately.
 
 ## Accessibility and languages
 
 The app provides VoiceOver labels, keyboard shortcuts, Increase Contrast and Reduce Motion support.
 Validation limits and remaining gaps are documented in
-[ACCESSIBILITY.md](ACCESSIBILITY.md). The app speaks English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski and ไทย.
+[ACCESSIBILITY.md](ACCESSIBILITY.md). The app speaks English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська and ไทย.
 
 ## Support
 

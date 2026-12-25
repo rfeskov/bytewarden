@@ -168,6 +168,8 @@ extension View {
 private struct AccountsSettings: View {
     @Environment(AppModel.self) private var model
     @State private var shown: SavedAccount?
+    /// "account:<id>" (the palette's "Unlock with PIN"): open that account's details, then settle on Accounts.
+    @AppStorage(SettingsView.paneKey) private var paneRaw = SettingsView.Pane.accounts.rawValue
 
     var body: some View {
         Form {
@@ -196,6 +198,12 @@ private struct AccountsSettings: View {
         .scrollContentBackground(.hidden)
         .thinScroller()
         .sheet(item: $shown) { account in AccountDetailsSheet(accountId: account.id) }
+        .onChange(of: paneRaw, initial: true) { _, raw in
+            guard raw.hasPrefix("account:") else { return }
+            let id = String(raw.dropFirst("account:".count))
+            if let account = model.accounts.first(where: { $0.id == id }) { shown = account }
+            paneRaw = SettingsView.Pane.accounts.rawValue
+        }
     }
 }
 
@@ -269,8 +277,10 @@ private struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Pref.appearance) private var appearance = AppearanceSetting.system
     @State private var selectedAppearance = AppearanceSetting.current
+    @AppStorage(Pref.reduceMotion) private var reduceMotion = false
+    @AppStorage(Pref.reduceTransparency) private var reduceTransparency = false
     @AppStorage(Pref.fullDoorAnimation) private var fullDoorAnimation = false
-    @AppStorage(Pref.lockScreen) private var lockScreen = LockScreenStyle.classic.rawValue
+    @AppStorage(Pref.lockScreen) private var lockScreen = LockScreenStyle.whenUnset.rawValue
     @AppStorage(Pref.background) private var background = Backdrop.pastel
     @State private var autoFillOn: Bool?
     @State private var autoFillFollowsApp = AccountStore.autoFillFollowsApp
@@ -287,7 +297,7 @@ private struct GeneralSettings: View {
             Section {
                 LanguagePicker()
             } footer: {
-                Text("Triwarden is available in English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski and ไทย. The AutoFill panel follows the system's language.")
+                Text("Triwarden is available in English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська and ไทย. The AutoFill panel follows the system's language.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -327,6 +337,17 @@ private struct GeneralSettings: View {
                         Text("The door drifts while it waits, turns its rings into line and comes apart before the gate opens, and builds itself again when you lock. Enabling this increases CPU usage and power consumption.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    .disabled(reduceMotion)
+                }
+                Toggle(isOn: $reduceMotion) {
+                    Text("Reduce motion")
+                    Text("Turns off animations across Triwarden, including sync spinning and transitions, to lower CPU and battery usage.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle(isOn: $reduceTransparency) {
+                    Text("Reduce transparency")
+                    Text("Replaces window blur, translucent panels and gradient glows with solid backgrounds to lower GPU and CPU usage.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
 
                 Toggle("Open at login", isOn: $launchAtLogin)
@@ -1212,9 +1233,12 @@ private struct AccountSettingsPage: View {
 
             Section {
                 Toggle(isOn: Binding(get: { model.isTouchIDEnabled(account.id) }, set: { model.setTouchID($0, for: account.id) })) {
-                    let method = AccountStore.quickUnlockMethod(account.id) ?? AccountStore.quickUnlockMethod ?? .touchID
+                    let method = AccountStore.quickUnlockMethod(account.id) ?? AccountStore.quickUnlockMethod
+                        ?? (AccountStore.hasSecureEnclave ? .touchID : .macPassword)
                     Text("Unlock with \(method.name)")
-                    Text(!AccountStore.isTouchIDAvailable && !model.isTouchIDEnabled(account.id) ? "Not available on this Mac."
+                    Text(!AccountStore.hasSecureEnclave && !model.isTouchIDEnabled(account.id)
+                         ? "This Mac has no Secure Enclave, which unlocking with the Mac password needs. Use “Unlock with PIN” below instead."
+                         : !AccountStore.isTouchIDAvailable && !model.isTouchIDEnabled(account.id) ? "Not available on this Mac."
                          : session == nil && !model.isTouchIDEnabled(account.id) ? "Unlock this account once to turn it on."
                          : method == .touchID ? "One touch opens every account that has it."
                          : "Your Mac login password or a paired Apple Watch opens it instead of the master password. Anyone who knows this Mac's password can open this vault.")
@@ -1552,7 +1576,7 @@ private struct AboutSettings: View {
                     Text("A native Mac client for Vaultwarden and Bitwarden.")
                         .font(.system(size: 13)).foregroundStyle(.secondary)
                     Button {
-                        model.copyPlain("Triwarden \(version) (\(build)), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+                        model.copyPlain("Triwarden \(version) (\(build))\(updates.sourceDescription.map { ", source \($0)" } ?? ""), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                         withAnimation(.snappy) { copiedVersion = true }
                         Task { try? await Task.sleep(for: .seconds(1.5)); withAnimation(.snappy) { copiedVersion = false } }
                     } label: {
@@ -1583,7 +1607,12 @@ private struct AboutSettings: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Version \(updates.current)")
                             if !updates.isConfigured {
-                                Text("Updates are off in development builds.").font(.caption).foregroundStyle(.secondary)
+                                Text("Built from source, so updates don't come through the app. To update, pull the latest code and build again.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let source = updates.sourceDescription {
+                                    Text(verbatim: source).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                                }
                             } else if let checked = updates.lastChecked {
                                 Text("Last checked \(checked, format: .relative(presentation: .named))").font(.caption).foregroundStyle(.secondary)
                             } else {
@@ -1608,7 +1637,7 @@ private struct AboutSettings: View {
             Section {
                 link("What's New in \(version)", "sparkles", Self.repo.appending(path: "releases/tag/v\(version)"))
                 link("Source Code", "chevron.left.forwardslash.chevron.right", Self.repo)
-                link("Report a Problem", "exclamationmark.bubble", Self.repo.appending(path: "issues/new"))
+                link("Report a Problem", "exclamationmark.bubble", Self.repo.appending(path: "issues/new/choose"))
                 Link(destination: Self.support) {
                     HStack {
                         Label("Contact", systemImage: "envelope").labelStyle(SecondaryIconLabelStyle())
@@ -1876,7 +1905,7 @@ private struct LanguagePicker: View {
     static let choices: [(code: String, name: String)] = [
         ("", String(localized: "System Default")), ("en", "English"), ("de", "Deutsch"), ("zh-Hant", "繁體中文"),
         ("zh-HK", "粵語"), ("zh-Hans", "简体中文"), ("ja", "日本語"),
-        ("ko", "한국어"), ("fr", "Français"), ("es", "Español"), ("pl", "Polski"), ("th", "ไทย"),
+        ("ko", "한국어"), ("fr", "Français"), ("es", "Español"), ("pl", "Polski"), ("uk", "Українська"), ("th", "ไทย"),
     ]
 
     /// What the app was launched with ("" = the system's choice).

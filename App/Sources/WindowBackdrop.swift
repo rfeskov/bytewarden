@@ -87,14 +87,21 @@ enum Backdrop: String, CaseIterable, Identifiable {
 struct WindowBackdrop: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage(Pref.background) private var saved = Backdrop.pastel.rawValue
+    @Environment(\.reduceTransparency) private var reduceTransparency
 
     var body: some View {
         let dark = scheme == .dark
         let backdrop = Backdrop(rawValue: saved) ?? .pastel
-        ZStack {
-            backdrop.base(dark: dark)
-            ForEach(Array(backdrop.glows.enumerated()), id: \.offset) { _, glow in
-                self.glow(glow, dark: dark)
+        Group {
+            if reduceTransparency {
+                dark ? Color(red: 0.10, green: 0.105, blue: 0.125) : Color(red: 0.955, green: 0.957, blue: 0.972)
+            } else {
+                ZStack {
+                    backdrop.base(dark: dark)
+                    ForEach(Array(backdrop.glows.enumerated()), id: \.offset) { _, glow in
+                        self.glow(glow, dark: dark)
+                    }
+                }
             }
         }
         .ignoresSafeArea()

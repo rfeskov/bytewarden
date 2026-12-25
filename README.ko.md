@@ -16,7 +16,7 @@
   <a href="README.es.md">Español</a> ·
   <a href="README.de.md">Deutsch</a> ·
   <a href="README.tr.md">Türkçe</a>
-  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a>
+  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -49,6 +49,8 @@ brew install --cask sinhong2011/tap/triwarden
 
 위의 다운로드 버튼으로 서명 및 공증된 최신 DMG를 바로 받을 수 있습니다. ‘설정 › 정보’에서 서명된 업데이트를 확인할 수 있으며 자동 확인과 설치는 사용자가 직접 활성화해야 합니다.
 
+**브라우저 확장 기능:** Safari 버전은 앱과 함께 제공됩니다. Chrome, Edge, Brave: [Chrome 웹 스토어](https://chromewebstore.google.com/detail/triwarden/deiehcliaaoigminkkbnjlgmaoagimdm). Firefox와 Zen: [Firefox 부가 기능](https://addons.mozilla.org/firefox/addon/triwarden/).
+
 ## 시작하기
 
 1. Triwarden을 열고 Vaultwarden 서버, Bitwarden US 또는 Bitwarden EU를 선택한 다음 기존 계정으로 로그인합니다.
@@ -66,12 +68,13 @@ brew install --cask sinhong2011/tap/triwarden
 
 - 로그인, 보안 메모, 카드, 신원 정보, SSH 키, 은행 계좌, 운전면허증, 여권을 폴더, 즐겨찾기, 사용자 지정 필드, 첨부 파일, 보관함 및 휴지통과 함께 관리합니다.
 - 여러 Vaultwarden 또는 Bitwarden 계정과 공유 볼트 및 컬렉션을 동시에 사용하고 WebSocket으로 실시간 동기화합니다. 암호, 2단계 인증 및 SSO 로그인을 지원합니다.
+- v0.15.1부터 Bitwarden V1 및 V2 암호화 방식을 모두 지원합니다. 기존 서버와 마스터 암호를 그대로 사용할 수 있으며 볼트를 수동으로 이전할 필요가 없습니다.
 - 모든 볼트를 한 번에 검색하고 유형, 폴더, 즐겨찾기, 일회용 암호, 패스키 및 Watchtower 문제로 필터링합니다.
 - 항목 편집기에서 첨부 파일을 추가, 다운로드 또는 제거할 수 있습니다. 현재 브라우저 탭에서 로그인을 만들면 사이트 정보가 자동으로 입력됩니다.
 
 **빠른 접근**
 
-- 어느 앱에서든 명령 팔레트로 항목을 찾고 복사하거나 사용자 이름과 암호를 자동 입력합니다.
+- 어느 앱에서든 명령 팔레트로 항목이나 설정을 찾고 복사하거나 사용자 이름과 암호를 자동 입력합니다.
 - 전역 단축키를 지정하고 메뉴 막대에서 관련 로그인, 일회용 암호 및 생성기에 접근합니다.
 - 브라우저 확장 기능은 앱에서 승인한 뒤 로그인을 채우고 저장합니다. Safari, Chrome, Edge, Brave, Arc, Firefox는 물론 Vivaldi, Opera, Helium, Zen, LibreWolf 등 대부분의 Chromium·Firefox 기반 브라우저를 지원합니다(설정에서 연결). 가입 양식에서는 강력한 암호와 이메일 또는 비공개 주소(`you+tag@`)를 제안하고, 페이지 안에서 ‘이 로그인을 저장할까요?’라고 묻습니다. 패스키 로그인은 macOS 시스템 자동 완성을 사용하며 브라우저 확장 기능에서는 아직 처리하지 않습니다.
 
@@ -79,9 +82,9 @@ brew install --cask sinhong2011/tap/triwarden
 
 - 시스템 자동 완성은 암호, 패스키 및 일회용 암호를 지원하며 Touch ID 또는 PIN으로 잠금을 해제할 수 있습니다.
 - 복사한 비밀 정보는 클립보드에서 자동으로 지워집니다. SSH agent는 볼트의 SSH 키로 Git 커밋에도 서명할 수 있습니다.
-- 화면 공유, 녹화 및 스크린샷에서 Triwarden을 숨길 수 있습니다. 자체 호스팅 서버에서는 사설 CA와 Cloudflare Access 같은 추가 요청 헤더를 사용할 수 있습니다.
+- 화면 공유, 녹화 및 스크린샷에서 Triwarden을 숨길 수 있으며, ‘설정 › 일반’에서 앱 내 동작 줄이기 및 투명도 줄이기 모드를 켤 수 있습니다. 자체 호스팅 서버에서는 사설 CA와 Cloudflare Access 같은 추가 요청 헤더를 사용할 수 있습니다.
 - Watchtower는 취약하거나 재사용되었거나 유출되었거나 안전하지 않은 암호와 2단계 인증을 설정하지 않은 사이트를 찾아냅니다. 재사용된 암호는 안내에 따라 정리할 수 있습니다. 남길 로그인을 하나 고르고 나머지는 변경하거나 삭제하세요.
-- 2단계 인증, 기기 관리, 긴급 접근, Send, 암호·사용자 이름 생성기 및 다양한 가져오기·내보내기 형식을 지원합니다. KeePassXC, KeePassium, Strongbox에서 열 수 있는 암호로 보호된 KeePass(.kdbx) 데이터베이스로도 내보낼 수 있습니다.
+- 2단계 인증, 기기 관리, 긴급 접근, Send(텍스트·파일·볼트 항목), 암호·사용자 이름 생성기 및 다양한 가져오기·내보내기 형식을 지원합니다. KeePassXC, KeePassium, Strongbox에서 열 수 있는 암호로 보호된 KeePass(.kdbx) 데이터베이스로도 내보낼 수 있습니다.
 
 전체 기능과 제한 사항은 [영문 README](README.md)와 [로드맵](docs/ROADMAP.md)을 확인하세요.
 
@@ -120,9 +123,11 @@ make run
 
 ## 보안, 손쉬운 사용 및 언어
 
-마스터 암호와 키는 Mac을 떠나지 않으며 서버에는 암호화된 데이터만 전송됩니다. 자세한 내용과 비공개 취약점 신고 방법은 [SECURITY.md](SECURITY.md)를 확인하세요.
+V2 계정에 마스터 암호로 로그인하거나 계정을 동기화할 때 Triwarden은 계정의 보안 버전과 공개 키에 대한 디지털 서명을 검증합니다. 검증에 실패하면 로그인 또는 동기화를 중단합니다.
 
-Triwarden은 VoiceOver 레이블, 키보드 단축키, 대비 증가 및 동작 줄이기를 지원합니다. English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, ไทย를 사용할 수 있습니다. 알려진 제한 사항은 [ACCESSIBILITY.md](ACCESSIBILITY.md)에 설명되어 있습니다.
+마스터 암호는 Mac을 떠나지 않습니다. 볼트 내용은 업로드 전에 Mac에서 암호화됩니다. 자세한 내용과 비공개 취약점 신고 방법은 [SECURITY.md](SECURITY.md)를 확인하세요.
+
+Triwarden은 VoiceOver 레이블, 키보드 단축키, 대비 증가 및 동작 줄이기를 지원합니다. English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська, ไทย를 사용할 수 있습니다. 알려진 제한 사항은 [ACCESSIBILITY.md](ACCESSIBILITY.md)에 설명되어 있습니다.
 
 ## 지원 및 기여
 

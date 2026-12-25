@@ -62,6 +62,7 @@ public enum VaultExport {
     /// Attachments are left out, as in Bitwarden's own export.
     public static func plainVault(syncData: Data, userKey: SymmetricKeyPair) throws -> (folders: [[String: Any]], items: [[String: Any]]) {
         let sync = try SyncResponse.decode(syncData)
+        try sync.profile.validate(userKey: userKey)
         let keyring = Keyring(userKey: userKey, profile: sync.profile)
         let raw = CipherEditor.rawCiphers(fromSync: syncData)
 
@@ -71,10 +72,15 @@ public enum VaultExport {
         }
         var items: [[String: Any]] = []
         for cipher in sync.ciphers where cipher.organizationId == nil && cipher.deletedDate == nil {
-            try CipherEditor.requireSupportedType(cipher.type)
+            try CipherEditor.requireSupportedType(cipher.type, hasFieldData: cipher.hasFieldData)
             guard let data = raw[cipher.id], let key = keyring.key(for: cipher),
-                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let plain = CipherFields.decrypt(dict, key: key) as? [String: Any] else { continue }
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            let plain: [String: Any]
+            if cipher.isSealedBlob, let sealed = cipher.data, let blob = try? CipherBlob.unseal(sealed, key: key) {
+                plain = blob.plainDictionary(metadata: dict)
+            } else if let decrypted = CipherFields.decrypt(dict, key: key) as? [String: Any] {
+                plain = decrypted
+            } else { continue }
             items.append(exportItem(plain))
         }
         return (folders, items)
@@ -84,6 +90,7 @@ public enum VaultExport {
     public static func organizationVault(syncData: Data, userKey: SymmetricKeyPair, organizationId: String) throws
         -> (collections: [[String: Any]], items: [[String: Any]]) {
         let sync = try SyncResponse.decode(syncData)
+        try sync.profile.validate(userKey: userKey)
         let keyring = Keyring(userKey: userKey, profile: sync.profile)
         guard let orgKey = keyring.orgKeys[organizationId] else { throw APIError.http(status: -1, message: "No key for this organization") }
         let raw = CipherEditor.rawCiphers(fromSync: syncData)
@@ -93,10 +100,15 @@ public enum VaultExport {
         }
         var items: [[String: Any]] = []
         for cipher in sync.ciphers where cipher.organizationId == organizationId && cipher.deletedDate == nil {
-            try CipherEditor.requireSupportedType(cipher.type)
+            try CipherEditor.requireSupportedType(cipher.type, hasFieldData: cipher.hasFieldData)
             guard let data = raw[cipher.id], let key = keyring.key(for: cipher),
-                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let plain = CipherFields.decrypt(dict, key: key) as? [String: Any] else { continue }
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            let plain: [String: Any]
+            if cipher.isSealedBlob, let sealed = cipher.data, let blob = try? CipherBlob.unseal(sealed, key: key) {
+                plain = blob.plainDictionary(metadata: dict)
+            } else if let decrypted = CipherFields.decrypt(dict, key: key) as? [String: Any] {
+                plain = decrypted
+            } else { continue }
             var item = exportItem(plain)
             item["organizationId"] = organizationId
             item["folderId"] = NSNull()
@@ -311,6 +323,10 @@ public enum VaultImport {
                 var key = accountKey
                 if let wrapped = item["key"] as? String, let raw = try? EncString(wrapped).decrypt(with: accountKey),
                    let itemKey = try? SymmetricKeyPair(combined: raw) { key = itemKey }
+                if let sealed = item["data"] as? String, CipherBlob.isSealedBlob(sealed),
+                   let blob = try? CipherBlob.unseal(sealed, key: key) {
+                    return blob.plainDictionary(metadata: item)
+                }
                 return CipherFields.decrypt(item, key: key)
             }
             format = .bitwardenAccountEncrypted

@@ -45,6 +45,46 @@ enum DevServer {
 
 @Suite(.enabled(if: DevServer.enabled, "set TRIWARDEN_DEV_HOST to run"), .serialized)
 struct DevServerTests {
+    @Test(.enabled(if: DevServer.env["TRIWARDEN_DEV_V2_PORT"] != nil))
+    func v2LoginSyncAndUnlock() async throws {
+        let port = try #require(DevServer.env["TRIWARDEN_DEV_V2_PORT"].flatMap(Int.init))
+        let client = try DevServer.client(port: port)
+        let email = "v2@chiikawarden.test"
+        let result = try await client.loginDetailed(email: email, password: DevServer.password)
+        try #require(result.userKey.isV2)
+        let sync = try await client.sync()
+        try sync.profile.validate(userKey: result.userKey)
+        let local = VaultClient.SSOSession(email: email, kdf: result.kdf, salt: result.salt,
+                                           protectedUserKey: result.protectedUserKey, refreshToken: nil)
+        #expect(try client.unlockSSO(local, password: DevServer.password) == result.userKey)
+
+        // Create, read, edit, and delete a V2 sealed-blob login against Vaultwarden 1.38.0.
+        let createdId = try await client.createCipher(CipherEditor.newCipher(
+            kind: .login,
+            edit: CipherEdit(name: "V2 Sealed", notes: "note", username: "v2user", password: "pw1", uri: "https://example.com"),
+            key: result.userKey
+        ))
+        let firstSyncData = try await client.syncData()
+        let firstSync = try SyncResponse.decode(firstSyncData)
+        let keyring = Keyring(userKey: result.userKey, profile: firstSync.profile)
+        let created = try #require(firstSync.ciphers.first { $0.id == createdId })
+        #expect(created.isSealedBlob)
+        let itemKey = try #require(keyring.key(for: created))
+        let unsealed = try CipherBlob.unseal(try #require(created.data), key: itemKey)
+        #expect(unsealed.name == "V2 Sealed" && unsealed.login?.password == "pw1")
+
+        let raw = try #require(CipherEditor.rawCiphers(fromSync: firstSyncData)[createdId])
+        try await client.updateCipher(id: createdId, CipherEditor.updatedCipher(
+            raw: raw, edit: CipherEdit(name: "V2 Sealed Edited", password: "pw2"), key: itemKey
+        ))
+        let secondSync = try await client.sync()
+        let edited = try #require(secondSync.ciphers.first { $0.id == createdId })
+        let reopened = try CipherBlob.unseal(try #require(edited.data), key: itemKey)
+        #expect(reopened.name == "V2 Sealed Edited" && reopened.login?.password == "pw2")
+        #expect(reopened.passwordHistory.first?.password == "pw1")
+        try await client.deleteCipher(id: createdId)
+    }
+
     /// Sites that share sign-ins: what Settings saves comes back from `settings/domains` and in sync (which matching
     /// reads), then the account's original rules are put back.
     @Test(arguments: DevServer.ports)
@@ -78,6 +118,72 @@ struct DevServerTests {
         let restored = try await client.domainRules()
         #expect(restored.custom == DomainRules.cleaned(original.custom))
         #expect(restored.excludedBuiltInTypes == original.excludedBuiltInTypes)
+    }
+
+    /// Two-step login by authenticator: on with a code, then off. Old and new servers confirm it's you differently.
+    @Test(arguments: DevServer.ports)
+    func authenticatorOnAndOff(port: Int) async throws {
+        let client = try DevServer.client(port: port)
+        let email = "hachiware@chiikawarden.test"
+        let login = try await client.loginDetailed(email: email, password: DevServer.password)
+        let hash = try KDF.masterPasswordHash(masterKey: KDF.masterKey(password: DevServer.password, email: email, config: login.kdf),
+                                              password: DevServer.password)
+        let setup = try await client.authenticatorSetup(masterPasswordHash: hash)
+        try #require(!setup.enabled)
+        let code = try #require(TOTP(setup.key)).code()
+        if setup.verificationToken != nil {
+            // An expired token fails the same way as one the server can't read.
+            let stale = try #require(AuthenticatorSetup(["key": setup.key, "userVerificationToken": "stale"]))
+            let refusal = await #expect(throws: APIError.self) {
+                try await client.enableAuthenticator(stale, code: code, masterPasswordHash: hash)
+            }
+            #expect(refusal?.isExpiredVerification == true)
+        }
+        do {
+            try await client.enableAuthenticator(setup, code: code, masterPasswordHash: hash)
+            #expect(try await client.twoFactorProviders()[0] == true)
+        } catch {
+            try? await client.disableTwoFactor(type: 0, masterPasswordHash: hash)
+            throw error
+        }
+        try await client.disableTwoFactor(type: 0, masterPasswordHash: hash)
+        #expect(try await client.twoFactorProviders()[0] != true)
+    }
+
+    /// Two-step login by email: the code comes from Mailpit (`TRIWARDEN_DEV_MAILPIT`, such as http://127.0.0.1:18826).
+    @Test(.enabled(if: DevServer.env["TRIWARDEN_DEV_MAILPIT"] != nil), arguments: DevServer.ports)
+    func emailCodesOnAndOff(port: Int) async throws {
+        let mailpit = try #require(DevServer.env["TRIWARDEN_DEV_MAILPIT"])
+        let client = try DevServer.client(port: port)
+        let account = "hachiware@chiikawarden.test"
+        let login = try await client.loginDetailed(email: account, password: DevServer.password)
+        let hash = try KDF.masterPasswordHash(masterKey: KDF.masterKey(password: DevServer.password, email: account, config: login.kdf),
+                                              password: DevServer.password)
+        try #require(try await client.twoFactorProviders()[1] != true)
+        // An address of its own, so the only message there is this one.
+        let address = "codes-\(UUID().uuidString.lowercased())@chiikawarden.test"
+        try await client.sendTwoFactorEmail(to: address, masterPasswordHash: hash)
+
+        func get(_ path: String) async throws -> [String: Any] {
+            let (data, _) = try await URLSession.shared.data(from: #require(URL(string: "\(mailpit)/api/v1/\(path)")))
+            return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        var code: String?
+        for _ in 0..<20 where code == nil {
+            if let id = (try await get("search?query=to:\(address)")["messages"] as? [[String: Any]])?.first?["ID"] as? String {
+                code = (try await get("message/\(id)")["Text"] as? String)?.firstMatch(of: /\b\d{6}\b/).map { String($0.output) }
+            }
+            if code == nil { try await Task.sleep(for: .milliseconds(250)) }
+        }
+        do {
+            try await client.enableEmailTwoFactor(email: address, code: #require(code), masterPasswordHash: hash)
+            #expect(try await client.twoFactorProviders()[1] == true)
+        } catch {
+            try? await client.disableTwoFactor(type: 1, masterPasswordHash: hash)
+            throw error
+        }
+        try await client.disableTwoFactor(type: 1, masterPasswordHash: hash)
+        #expect(try await client.twoFactorProviders()[1] != true)
     }
 
     @Test(arguments: DevServer.ports)
@@ -400,6 +506,26 @@ struct DevServerTests {
         let synced = try #require(SyncResponse.sends(try await client.syncData()).first { $0.id == created.id })
         #expect(try EncString(synced.key ?? "").decrypt(with: key) == sealed.keyMaterial)
         #expect(synced.accessCount == 1 && synced.maxAccessCount == 3 && synced.password != nil)
+
+        // Editing without typing a password must keep the existing password restriction (including on 1.38).
+        var editDraft = SendDraft(name: "Wi-Fi (guest)", content: .text("pochi-net / yaha-1234", hidden: true),
+                                  deletionDate: .now.addingTimeInterval(86_400))
+        editDraft.maxAccessCount = 3
+        let edited = try editDraft.seal(
+            userKey: key,
+            keyMaterial: sealed.keyMaterial,
+            existingAuthType: SendAuthType.stored(reported: synced.authType, hasPassword: synced.password != nil)
+        )
+        try await client.updateSend(id: created.id, body: edited.body)
+        await #expect(throws: APIError.self) { _ = try await recipient.accessSend(accessId: accessId) }
+        let reopened = try await recipient.accessSend(accessId: accessId,
+                                                      passwordHash: SendCrypto.passwordHash("open sesame", keyMaterial: material))
+        #expect(try EncString(reopened.name ?? "").decryptString(with: sendKey) == "Wi-Fi (guest)")
+
+        // Removing the password explicitly opens the link without one.
+        try await client.removeSendPassword(id: created.id)
+        let unlocked = try await recipient.accessSend(accessId: accessId)
+        #expect(try EncString(unlocked.name ?? "").decryptString(with: sendKey) == "Wi-Fi (guest)")
 
         // File Send.
         let contents = Data("ssh config backup\n".utf8) + Data(repeating: 0x5A, count: 50_000)

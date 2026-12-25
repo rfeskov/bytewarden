@@ -6,6 +6,8 @@ import SwiftUI
 /// quick actions into the app, a fresh password, the SSH agent, and sync / Watchtower at a glance. Same cards, capsules and type as the main window.
 struct MenuBarContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.reduceTransparency) private var reduceTransparency
     @State private var query = ""
     @FocusState private var searching: Bool
     /// Footer state text: measured so it can slide in on hover without reflowing the row, and kept for trouble.
@@ -53,7 +55,9 @@ struct MenuBarContent: View {
         .padding(10)
         .frame(width: 380)
         // Light: a soft grey wash over the system's near-white glass, so the white cards have something to stand on.
-        .background(Color.menuWash)
+        .background(reduceTransparency
+            ? (scheme == .dark ? Color(red: 0.13, green: 0.135, blue: 0.155) : Color(red: 0.94, green: 0.943, blue: 0.96))
+            : Color.menuWash)
         .background { MenuBarPanelProbe().allowsHitTesting(false) }
         .onAppear { model.captureForeground() }
         .animation(.snappy(duration: 0.22), value: query.isEmpty)
@@ -267,8 +271,8 @@ private struct FooterButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 12, weight: .medium))
-                .symbolEffect(.rotate, isActive: spinning)
                 .frame(width: 28, height: 28)
+                .modifier(SteadySpin(active: spinning))
         }
         .buttonStyle(.hover)
         .foregroundStyle(.secondary)
@@ -456,7 +460,7 @@ private struct QuickRow: View {
                         CopyIcon(symbol: "key", help: "Copy Password") { model.copyPassword(item) }
                             .focusable(false)
                     }
-                    if let host = item.host, let url = URL(string: "https://\(host)") {
+                    if let url = item.sshURL ?? item.host.flatMap({ URL(string: "https://\($0)") }) {
                         CopyIcon(symbol: "arrow.up.right", help: "Open Website") { NSWorkspace.shared.open(url) }
                             .focusable(false)
                     }
@@ -512,7 +516,7 @@ private struct QuickRow: View {
             if let totp = item.totp {
                 Button("Copy code") { model.guarded(item) { model.copy(totp.code(), label: String(localized: "Code")) } }
             }
-            if let host = item.host, let url = URL(string: "https://\(host)") {
+            if let url = item.sshURL ?? item.host.flatMap({ URL(string: "https://\($0)") }) {
                 Button("Open Website") { NSWorkspace.shared.open(url) }
             }
         }

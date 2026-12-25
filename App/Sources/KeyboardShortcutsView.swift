@@ -101,6 +101,7 @@ struct KeyboardShortcutsView: View {
         Entry(keys: "⌘↵", title: "Copy Password"),
         Entry(keys: "⌥↵", title: "Copy code"),
         Entry(keys: "⇧↵", title: "Open Website"),
+        Entry(keys: "⌘O", title: "Connect with SSH"),
         Entry(keys: "→  Tab", title: "All of an item's actions"),
         Entry(keys: ">", title: "Commands only", kind: .typed),
         Entry(keys: "gen 24", title: "A new 24-character password", kind: .typed),
@@ -514,6 +515,18 @@ final class GlassWindow {
 private final class KeyGlassWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        close()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+            close()
+            return
+        }
+        super.keyDown(with: event)
+    }
 }
 
 /// When this window becomes key, move the keyboard into the search field. Focus set at appear is too early: the window is not key yet.

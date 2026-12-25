@@ -16,7 +16,7 @@
   <a href="README.es.md">Español</a> ·
   <a href="README.de.md">Deutsch</a> ·
   <a href="README.tr.md">Türkçe</a>
-  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a>
+  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -49,6 +49,8 @@ brew install --cask sinhong2011/tap/triwarden
 
 Le bouton ci-dessus télécharge directement le dernier DMG signé et notarié. Vous pouvez rechercher une mise à jour signée dans « Réglages › À propos » ; la vérification et l’installation automatiques sont facultatives.
 
+**Extension de navigateur :** celle de Safari est fournie avec l’app. Chrome, Edge et Brave : [Chrome Web Store](https://chromewebstore.google.com/detail/triwarden/deiehcliaaoigminkkbnjlgmaoagimdm). Firefox et Zen : [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/triwarden/).
+
 ## Bien démarrer
 
 1. Ouvrez Triwarden, choisissez votre serveur Vaultwarden, Bitwarden US ou Bitwarden EU, puis connectez-vous à votre compte existant.
@@ -66,12 +68,13 @@ Le bouton ci-dessus télécharge directement le dernier DMG signé et notarié. 
 
 - Gérez identifiants, notes sécurisées, cartes, identités, clés SSH, comptes bancaires, permis de conduire et passeports, avec dossiers, favoris, champs personnalisés, pièces jointes, archives et corbeille.
 - Utilisez plusieurs comptes Vaultwarden ou Bitwarden à la fois, y compris les coffres partagés et collections, avec synchronisation WebSocket en direct. Connexion par mot de passe, double authentification et authentification unique (SSO).
+- Depuis la version 0.15.1, Triwarden prend en charge le chiffrement V1 et V2 de Bitwarden. Vous pouvez conserver votre serveur et votre mot de passe principal sans migrer vos données manuellement.
 - Recherchez dans tous les coffres et filtrez par type, dossier, favori, code à usage unique, clé d’accès ou problème Watchtower.
 - Ajoutez, téléchargez et supprimez des pièces jointes depuis l’éditeur. La création d’un identifiant depuis l’onglet actif préremplit les informations du site.
 
 **Un accès rapide**
 
-- Depuis n’importe quelle app, utilisez la palette de commandes pour trouver un élément, le copier ou saisir automatiquement le nom d’utilisateur et le mot de passe.
+- Depuis n’importe quelle app, utilisez la palette de commandes pour trouver un élément ou un réglage, le copier ou saisir automatiquement le nom d’utilisateur et le mot de passe.
 - Configurez des raccourcis globaux et utilisez la barre des menus pour retrouver les identifiants associés, codes à usage unique et générateur.
 - L’extension de navigateur remplit et enregistre les identifiants après approbation dans l’app : Safari, Chrome, Edge, Brave, Arc et Firefox, ainsi que Vivaldi, Opera, Helium, Zen, LibreWolf et la plupart des autres navigateurs basés sur Chromium ou Firefox (à connecter dans les réglages). Sur les formulaires d’inscription, elle propose un mot de passe robuste et votre e-mail ou une adresse privée `vous+tag@`, puis demande « Enregistrer cet identifiant ? » directement dans la page. Les clés d’accès utilisent le remplissage automatique de macOS ; l’extension de navigateur ne gère pas encore leur connexion.
 
@@ -79,9 +82,9 @@ Le bouton ci-dessus télécharge directement le dernier DMG signé et notarié. 
 
 - Le remplissage automatique du système prend en charge les mots de passe, clés d’accès et codes à usage unique. Déverrouillez avec Touch ID ou un code PIN.
 - Les secrets copiés sont automatiquement effacés du presse-papiers. L’agent SSH peut signer des commits Git avec les clés SSH du coffre.
-- Triwarden peut être masqué des captures, enregistrements et partages d’écran. Les serveurs auto-hébergés peuvent utiliser une autorité de certification privée et des en-têtes supplémentaires tels que Cloudflare Access.
+- Triwarden peut être masqué des captures, enregistrements et partages d’écran, et propose dans « Réglages › Général » des modes intégrés « Réduire les animations » et « Réduire la transparence ». Les serveurs auto-hébergés peuvent utiliser une autorité de certification privée et des en-têtes supplémentaires tels que Cloudflare Access.
 - Watchtower détecte les mots de passe faibles, réutilisés, compromis ou non sécurisés, ainsi que les sites où la double authentification n’est pas activée. Les mots de passe réutilisés font l’objet d’un nettoyage guidé : choisissez l’identifiant à conserver, puis modifiez ou supprimez les autres.
-- Double authentification, gestion des appareils, accès d’urgence, Send, générateurs de mots de passe et de noms d’utilisateur, et nombreux formats d’importation et d’exportation, dont une base KeePass (.kdbx) protégée par mot de passe, qui s’ouvre dans KeePassXC, KeePassium et Strongbox.
+- Double authentification, gestion des appareils, accès d’urgence, Send (texte, fichiers et éléments du coffre), générateurs de mots de passe et de noms d’utilisateur, et nombreux formats d’importation et d’exportation, dont une base KeePass (.kdbx) protégée par mot de passe, qui s’ouvre dans KeePassXC, KeePassium et Strongbox.
 
 Consultez le [README anglais](README.md) et la [feuille de route](docs/ROADMAP.md) pour la liste exhaustive et les limitations.
 
@@ -120,9 +123,11 @@ Exécutez `make` pour afficher toutes les commandes. Les plus courantes sont `ma
 
 ## Sécurité, accessibilité et langues
 
-Votre mot de passe principal et vos clés ne quittent jamais le Mac ; le serveur ne reçoit que des données chiffrées. Consultez [SECURITY.md](SECURITY.md) pour les détails et le signalement privé des vulnérabilités.
+Votre mot de passe principal ne quitte jamais votre Mac. Triwarden chiffre le contenu du coffre sur votre Mac avant de l’envoyer. Consultez [SECURITY.md](SECURITY.md) pour les détails et le signalement privé des vulnérabilités.
 
-Triwarden fournit des libellés VoiceOver, des raccourcis clavier et prend en charge Augmenter le contraste et Réduire les animations. L’app est disponible en English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski et ไทย. Les limites connues sont documentées dans [ACCESSIBILITY.md](ACCESSIBILITY.md).
+Lors de la connexion par mot de passe et de la synchronisation des comptes V2, Triwarden vérifie les signatures de la version de sécurité du compte et de la clé publique. Si la vérification échoue, Triwarden interrompt la connexion ou la synchronisation.
+
+Triwarden fournit des libellés VoiceOver, des raccourcis clavier et prend en charge Augmenter le contraste et Réduire les animations. L’app est disponible en English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська et ไทย. Les limites connues sont documentées dans [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ## Assistance et contribution
 

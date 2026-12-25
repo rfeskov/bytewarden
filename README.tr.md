@@ -52,6 +52,8 @@ Veya [en son sürümden](https://github.com/sinhong2011/triwarden/releases/lates
 Triwarden, **Ayarlar › Hakkında** bölümünden imzalı güncellemeleri denetleyebilir. Otomatik denetimler ve kurulum isteğe bağlıdır.
 Homebrew kullanıcıları `brew upgrade --cask triwarden` ile güncelleyebilir.
 
+**Tarayıcı uzantısı:** Safari sürümü uygulamayla birlikte gelir. Chrome, Edge ve Brave: [Chrome Web Store](https://chromewebstore.google.com/detail/triwarden/deiehcliaaoigminkkbnjlgmaoagimdm). Firefox ve Zen: [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/triwarden/).
+
 ## Buradan başlayın
 
 1. Triwarden'ı açın ve Vaultwarden sunucunuzu, Bitwarden US'i veya Bitwarden EU'yu seçin. Mevcut hesabınızla oturum açın.
@@ -75,10 +77,11 @@ kişi başına bir ücretli anahtar gerektirir. Bkz. [ücretli lisans koşullar�
   parola geçmişi, klonlama ve hassas öğelerde "ana parolayı sor" seçeneği. Öğe düzenleyicide ekleri ekleyin, yeniden adlandırın, değiştirin, indirin ve kaldırın.
 - Sunucular arasında aynı anda birden fazla hesap: kendi barındırdığınız Vaultwarden veya Bitwarden ve Bitwarden bulutu (US ve EU).
   Parola, iki adımlı doğrulama ve tek oturum açma (SSO) ile giriş desteklenir.
+- v0.15.1 sürümünden itibaren Triwarden hem Bitwarden V1 hem de V2 şifrelemesini destekler. Verilerinizi elle taşımanıza gerek kalmadan mevcut sunucunuzu ve ana parolanızı kullanmaya devam edebilirsiniz.
 - Paylaşılan kasalar (Bitwarden kuruluşları) ve paylaşılan klasörleri (koleksiyonlar): bir Kasalar bölümü (Kasam ve
   her paylaşılan kasa; birkaçını birlikte görmek için ⌘-tıklama), kendi klasörleriniz gibi iç içe paylaşılan klasörler, öğeleri paylaşılan bir kasaya taşıma, paylaşılan klasörleri değiştirme, yöneticiler için olay günlükleri; WebSocket üzerinden canlı
   senkronizasyon.
-- Tek seferde taşımak, arşivlemek, çöpe atmak veya geri yüklemek için birden fazla öğe seçin (⌘-tıklama, ⇧-tıklama, ⌘A).
+- Tek seferde taşımak (veya bir klasöre sürüklemek), arşivlemek, çöpe atmak veya geri yüklemek için birden fazla öğe seçin (⌘-tıklama, ⇧-tıklama, ⌘A).
 - Öğe geçmişi: ne zaman oluşturulduğu ve son düzenlendiği, parolasının ne zaman değiştiği ve önceki parolaları.
 - Şifreli önbellekten çevrimdışı çalışır; düzenlemeler doğrudan sunucuya gider.
 - Gelecekteki öğe türleri, şifreli verileri korunarak görünür ve salt okunur kalır. Bunları güvenli bir şekilde işleyemeyen yazma ve dışa aktarma işlemleri
@@ -89,7 +92,7 @@ kişi başına bir ücretli anahtar gerektirir. Bkz. [ücretli lisans koşullar�
   tek kullanımlık kod, geçiş anahtarı ve Watchtower sorunu. Bunları filtre menüsünden seçin veya yazın — `type:card`, `has:otp`,
   `#Work` — siz yazarken önerilerle; ⌫ sonuncusunu kaldırır. Bkz. [Arama](docs/search.md).
 - Tüm kısayollar tek sayfada: Yardım › Klavye Kısayolları (⌃⇧/).
-- Herhangi bir öğeyi bulmak veya herhangi bir komutu çalıştırmak için her yerden erişilebilen bir komut paleti (herhangi bir uygulamada, Triwarden dâhil ⇧⌘Space veya seçeceğiniz bir kısayol).
+- Herhangi bir öğeyi bulmak, bir ayara gitmek veya herhangi bir komutu çalıştırmak için her yerden erişilebilen bir komut paleti (herhangi bir uygulamada, Triwarden dâhil ⇧⌘Space veya seçeceğiniz bir kısayol).
   Bir tarayıcı veya uygulama üzerinde çağrıldığında o sayfanın (veya uygulamanın) oturum açma bilgilerini en üste koyar ve ↵ tuşu kullanıcı adı ile parolayı
   KeePass otomatik yazma gibi yazar (⌃↵ kullanıcı adı, ⌥↵ parola, ⇧ ayrıca gönderir). Menü çubuğu paneli de
   sayfanın oturum açma bilgilerini gösterir.
@@ -111,7 +114,7 @@ kişi başına bir ücretli anahtar gerektirir. Bkz. [ücretli lisans koşullar�
   (bunları Ayarlar'dan bağlayın). Kayıt formlarında güçlü bir parola ve e-postanızı veya özel bir
   `you+tag@` adresini önerir, ardından sayfada "Bu oturum açma bilgisi kaydedilsin mi?" diye sorar.
   Geçiş anahtarıyla oturum açma macOS Sistem Otomatik Doldurma'yı kullanır; henüz tarayıcı uzantısı tarafından işlenmemektedir.
-- App Intents ve Kısayollar; bir `tw` komut satırı aracı; ve Triwarden'ı ekran görüntülerinden, kayıtlardan ve ekran paylaşımından gizleme seçeneği.
+- App Intents ve Kısayollar; bir `tw` komut satırı aracı; Ayarlar › Genel altında uygulama içi Hareketi azalt ve Saydamlığı azalt modları; ve Triwarden'ı ekran görüntülerinden, kayıtlardan ve ekran paylaşımından gizleme seçeneği.
 
 **Güvenlik araçları**
 - Watchtower: zayıf, yeniden kullanılmış, ihlale uğramış ve güvenli olmayan (http://) parolalar ile iki adımlı oturum açma sunup
@@ -122,7 +125,7 @@ kişi başına bir ücretli anahtar gerektirir. Bkz. [ücretli lisans koşullar�
   parolayı veya KDF'yi değiştirme, cihazlar, her yerden oturum kapatma ve diğer cihazlarınızdan oturum açmaları onaylama.
 - Acil durum erişimi: seçeceğiniz bir bekleme süresinden sonra kasanızı görüntüleyebilecek veya devralabilecek güvenilir kişiler.
 - Geçmişiyle birlikte parolalar, parolalı ifadeler (EFF kelime listesi) ve kullanıcı adları için bir oluşturucu.
-- Send: metin veya dosyaları şifreli bir bağlantıyla paylaşın; daha sonra düzenleyin ve aynı bağlantıyı koruyun.
+- Send: metin, dosya veya kasa öğelerini şifreli bir bağlantıyla paylaşın; daha sonra düzenleyin ve aynı bağlantıyı koruyun.
 - Özel sertifika yetkilileri ve Cloudflare Access belirteçleri gibi ek istek üstbilgileri için kendi barındırdığınız sunucu desteği.
 - Bitwarden, 1Password, LastPass, KeePass, Proton Pass, Dashlane, Apple Parolalar, Chrome ve Firefox'tan içe aktarma;
   parola korumalı JSON dâhil Bitwarden biçimlerinde veya KeePassXC, KeePassium ve Strongbox'ta açılan parola korumalı bir KeePass (.kdbx)
@@ -231,9 +234,11 @@ Komutlar için [Terminal kılavuzuna](docs/local-secrets-dx.md) ve güvenlik sı
 
 ## Güvenlik
 
-Ana parolanız ve şifresi çözülmüş kasa anahtarlarınız asla Mac'ten çıkmaz; sunucu yalnızca şifreli kasa verilerini görür.
+Ana parolanız ve şifresi çözülmüş kasa anahtarlarınız asla Mac'ten çıkmaz. Triwarden, kasa içeriğini sunucuya yüklemeden önce Mac’inizde şifreler.
 Touch ID, kasa anahtarının yerel şifreli bir kopyasını bir Secure Enclave anahtarıyla korurken, yenileme belirteçleri ve özel
 sunucu üstbilgileri Keychain'de saklanır. Ayrıntılar, tehdit modeli ve bir güvenlik açığının özel olarak nasıl bildirileceği için [SECURITY.md](SECURITY.md) dosyasına bakın.
+
+Triwarden, V2 hesaplarında parolayla oturum açarken ve eşzamanlama sırasında hesabın güvenlik sürümüne ve açık anahtarına ait imzaları doğrular. Doğrulama başarısız olursa ilgili işlemi durdurur.
 
 ## Erişilebilirlik ve diller
 
