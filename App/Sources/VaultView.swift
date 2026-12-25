@@ -4347,41 +4347,28 @@ private struct ToastLayer: View {
     }
 }
 
-/// In the footer, before Sync, while a copied secret waits on the clipboard: a ring draining to the moment it's cleared, the seconds
-/// counting down. Clicking clears it now.
+/// In the footer, before Sync, while a copied secret waits on the clipboard: a small circle — the clear cross inside,
+/// the drain tracing the circle around it — that unrolls leftwards on hover into the long button, where the drain
+/// becomes a hairline along the bottom edge. The footer hangs off the window's trailing corner, so the cross stays
+/// put and the seconds left with "Clear Clipboard Now" slide out into the empty footer to its left, the countdown
+/// leading. The drain empties in one linear animation on the render server, so waiting costs the main thread
+/// nothing. Clicking clears it now.
 private struct ClipboardCountdown: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.windowVisible) private var windowVisible
     @State private var hovering = false
     @State private var labelWidth: CGFloat = 0
+    @State private var secondsWidth: CGFloat = 0
 
     var body: some View {
-        if let clears = model.clipboardClearsAt, let total = model.clipboardHoldSeconds {
+        if let clears = model.clipboardClearsAt, model.clipboardHoldSeconds != nil {
             Button { model.clearClipboardNow() } label: {
-                HStack(spacing: 0) {
-                    // Hovering unrolls the label leftwards out of the ring: its width opens from 0 (clipped, so the
-                    // words are revealed rather than squeezed) while it fades in, all on one spring.
-                    Text("Clear Clipboard Now")
-                        .font(.system(size: 11, weight: .medium))
-                        .fixedSize()
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
-                        .padding(.leading, 9).padding(.trailing, 6)
-                        .frame(width: hovering ? labelWidth + 15 : 0, alignment: .trailing)
-                        .clipped()
-                        .opacity(hovering ? 1 : 0)
-                    // The same ring as a one-time code's: draining, the seconds inside. Only it redraws with the clock,
-                    // and not while the window can't be seen.
-                    TimelineView(.animation(minimumInterval: 1 / 15, paused: !windowVisible)) { context in
-                        let remaining = max(0, clears.timeIntervalSince(context.date))
-                        CountdownRing(fraction: remaining / total, seconds: Int(remaining.rounded(.up)), size: 20, digits: 0.46)
-                    }
-                    .padding(3)
-                }
-                .foregroundStyle(.secondary)
-                .frame(height: 26)
-                .background(Color.primary.opacity(hovering ? 0.07 : 0), in: .capsule)
-                .contentShape(.capsule)
+                PillLabel(clears: clears, hovering: hovering,
+                          labelWidth: $labelWidth, secondsWidth: $secondsWidth)
+                    // A fresh identity per copy: the drain is a single linear run from full to empty, and remounting
+                    // is what restarts it. Retargeting a run in flight is what used to throw the bar out of the pill
+                    // on quick re-copies.
+                    .id(clears)
             }
             .buttonStyle(.plain)
             .onHover { h in
@@ -4389,6 +4376,79 @@ private struct ClipboardCountdown: View {
             }
             .help(Text("Clipboard clears"))
             .accessibilityLabel(Text("Clear Clipboard Now"))
+        }
+    }
+}
+
+/// The pill's content: countdown, label, cross, and both drain shapes — the circle's arc at rest, the hairline once
+/// unrolled. Its `drain` starts full and empties exactly once, on appear.
+private struct PillLabel: View {
+    let clears: Date
+    let hovering: Bool
+    @Binding var labelWidth: CGFloat
+    @Binding var secondsWidth: CGFloat
+    @Environment(\.windowVisible) private var windowVisible
+    @State private var drain: CGFloat = 1
+
+    var body: some View {
+        HStack(spacing: 0) {
+            // Hovering unrolls the countdown and the label leftwards out of the cross: each width opens from 0
+            // (clipped, so the words are revealed rather than squeezed) while they fade in, all on one spring. The
+            // footer hangs off the window's trailing corner, so the cross itself never moves.
+            TimelineView(.animation(minimumInterval: 1, paused: !windowVisible || !hovering)) { context in
+                let left = max(0, Int(clears.timeIntervalSince(context.date).rounded(.up)))
+                Text("\(left) s")
+                    .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { secondsWidth = $0 }
+                    .padding(.leading, 9).padding(.trailing, 8)
+                    .frame(width: hovering ? secondsWidth + 17 : 0, alignment: .trailing)
+                    .clipped()
+                    .opacity(hovering ? 1 : 0)
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(.snappy, value: left)
+                    .accessibilityLabel(Text("\(left) seconds left"))
+            }
+            Text("Clear Clipboard Now")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
+                .padding(.trailing, 6)
+                .frame(width: hovering ? labelWidth + 6 : 0, alignment: .trailing)
+                .clipped()
+                .opacity(hovering ? 1 : 0)
+            // The clear cross, centred in its circle; at rest the drain traces the circle around it.
+            Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
+                .overlay {
+                    Circle()
+                        .inset(by: 0.75)
+                        .trim(from: max(0.001, 1 - drain), to: 1)
+                        .stroke(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .opacity(hovering ? 0 : 1)
+                }
+        }
+        .frame(height: 26)
+        .background(Color.primary.opacity(hovering ? 0.07 : 0), in: .capsule)
+        // The drain's long shape: a hairline along the capsule's bottom edge, its right end pinned at the cross, the
+        // tip retreating leftwards as it empties. Scaled, not resized, so the pill's layout never moves while it
+        // empties.
+        .overlay(alignment: .bottom) {
+            Capsule().fill(Color.primary.opacity(0.35))
+                .frame(height: 2)
+                .padding(.horizontal, 9).padding(.bottom, 3)
+                .scaleEffect(x: drain, y: 1, anchor: .trailing)
+                .opacity(hovering ? 1 : 0)
+        }
+        .contentShape(.capsule)
+        .onAppear {
+            // One linear pass from full to empty, straight on the render server.
+            withAnimation(.linear(duration: max(0.1, clears.timeIntervalSince(.now)))) { drain = 0 }
         }
     }
 }
