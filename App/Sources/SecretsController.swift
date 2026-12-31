@@ -6,7 +6,8 @@ import Observation
 import SecretsAgent
 import SwiftUI
 
-/// Owns approval, never launches the target. Only the authenticated bundled CLI receives the value.
+/// Owns approval. Only the authenticated bundled CLI receives vault values.
+/// The guide's local exercise runs that helper with a fixed sample and no vault lookup.
 @MainActor @Observable
 final class SecretsController: NSObject, NSWindowDelegate {
     static let approvalTimeout: Duration = .seconds(60)
@@ -26,6 +27,14 @@ final class SecretsController: NSObject, NSWindowDelegate {
         let deadline: ContinuousClock.Instant
         var caller: SecretsCallerIdentity? = nil
         var credentials: [Credential] = []
+        // Set only by the guide, never inferred from an incoming command or profile.
+        var isPractice = false
+        // Only the device-owner check performed for this request can satisfy a one-time approval.
+        var authenticatedOnUnlock = false
+
+        func confirmedByUnlock(_ duration: SecretsGrantDuration) -> Bool {
+            authenticatedOnUnlock && duration == .once && !isPractice && caller != nil && request.profile.bindings.count == 1
+        }
     }
     private(set) var profiles: [SecretsProfile] = []
     private(set) var lastError: String?
@@ -37,7 +46,9 @@ final class SecretsController: NSObject, NSWindowDelegate {
     @ObservationIgnored private let confirmation: SecretsProfileConfirmation
     @ObservationIgnored private var server: SecretsServer?
     @ObservationIgnored private var gate = RunGate()
+    @ObservationIgnored private(set) var unlockingID: UUID?
     @ObservationIgnored private var panel: NSPanel?
+    @ObservationIgnored private var panelIsPractice = false
     @ObservationIgnored private var answer: CheckedContinuation<SecretsGrantDuration?, Never>?
     @ObservationIgnored private var authentication: LAContext?
     @ObservationIgnored private var refreshWork: Task<Void, any Error>?
@@ -132,18 +143,54 @@ final class SecretsController: NSObject, NSWindowDelegate {
 
     func reset() {
         gate.cancel()
+        if let unlockingID { model?.cancelAccessUnlock(id: unlockingID) }
         grants.reset()
         refreshWork?.cancel()
         complete(nil)
     }
 
-    private func current(_ request: SecretsRunRequest, peer: SecretsPeer) -> Bool {
+    private func currentSetup(_ request: SecretsRunRequest, peer: SecretsPeer) -> Bool {
         guard gate.allows(request.nonce), peer.isConnected,
               let catalog = try? store.loadAll(),
               let saved = catalog.first(where: { $0.name == request.profile.name }), saved.enabled, saved == request.profile,
-              (try? saved.revision()) == request.revision,
-              saved.bindings.allSatisfy({ model?.session(for: $0.accountID) != nil }) else { return false }
+              (try? saved.revision()) == request.revision else { return false }
         return (try? store.requireApprovedRevision(confirmation.read(), profiles: catalog)) != nil
+    }
+
+    private func current(_ request: SecretsRunRequest, peer: SecretsPeer) -> Bool {
+        currentSetup(request, peer: peer) && request.profile.bindings.allSatisfy { model?.session(for: $0.accountID) != nil }
+    }
+
+    /// Before reading a single item, name the saved tool and its launcher and ask only for accounts it needs.
+    /// The same request deadline covers unlock, refresh, review and delivery.
+    private func unlockIfNeeded(_ request: SecretsRunRequest, peer: SecretsPeer, accountIDs: [String],
+                                deadline: ContinuousClock.Instant) async throws -> (caller: SecretsCallerIdentity?, authenticated: Bool)? {
+        guard let model, accountIDs.allSatisfy({ id in model.accounts.contains { $0.id == id } }) else {
+            throw SecretsFailure(String(localized: "A selected key is missing or unavailable. Edit this tool in Secrets and select the key again."))
+        }
+        guard accountIDs.contains(where: { !model.isUnlocked($0) }) else { return nil }
+        let cancelled = SecretsFailure(String(localized: "The launch was denied, cancelled, or expired. No command was started."))
+        try await Task.detached(priority: .userInitiated) { try request.launch.verify(request.profile) }.value
+        let caller = try peer.caller()
+        let count = request.profile.bindings.count
+        let keys = count == 1 ? String(localized: "1 key") : String(localized: "\(count) keys")
+        let launcher = caller.map { Self.display($0.label) } ?? String(localized: "Launcher not verified")
+        let isCurrent: @MainActor () -> Bool = { [weak self] in
+            ContinuousClock.now < deadline && self?.currentSetup(request, peer: peer) == true
+        }
+        var authenticated = false
+        unlockingID = request.nonce
+        defer { unlockingID = nil }
+        for id in accountIDs where !model.isUnlocked(id) {
+            guard isCurrent() else { throw cancelled }
+            let result = await model.requestAccessUnlock(id: request.nonce, accountID: id, title: request.profile.title,
+                subtitle: launcher + " · " + keys, deadline: deadline, allowNotch: caller != nil && count == 1,
+                isCurrent: isCurrent)
+            guard result != .cancelled, model.isUnlocked(id), isCurrent() else { throw cancelled }
+            authenticated = result == .authenticated
+        }
+        guard isCurrent() else { throw cancelled }
+        return (caller, authenticated)
     }
 
     private func item(for binding: SecretsBinding) throws -> VaultItem {
@@ -176,18 +223,20 @@ final class SecretsController: NSObject, NSWindowDelegate {
         } catch { peer.reply(failure(error.localizedDescription)); return }
         defer { gate.finish(request.nonce); complete(nil) }
         let deadline = ContinuousClock.now.advanced(by: Self.approvalTimeout)
-        let watcher = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, let self else { return }
-                if ContinuousClock.now >= deadline || !self.current(request, peer: peer) {
-                    self.reset(); return
+        do {
+            let accountIDs = Set(request.profile.bindings.map(\.accountID)).sorted()
+            let unlock = try await unlockIfNeeded(request, peer: peer, accountIDs: accountIDs, deadline: deadline)
+            let watcher = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled, let self else { return }
+                    if ContinuousClock.now >= deadline || !self.current(request, peer: peer) {
+                        self.reset(); return
+                    }
                 }
             }
-        }
-        defer { watcher.cancel() }
-        do {
-            let sessions = try Set(request.profile.bindings.map(\.accountID)).sorted().map { accountID in
+            defer { watcher.cancel() }
+            let sessions = try accountIDs.map { accountID in
                 guard let session = model?.session(for: accountID) else {
                     throw SecretsFailure(String(localized: "Unlock every selected key's account in Triwarden, then try again."))
                 }
@@ -201,19 +250,23 @@ final class SecretsController: NSObject, NSWindowDelegate {
             defer { refreshWork = nil }
             do { try await refresh.value }
             catch { throw SecretsFailure(String(localized: "Couldn't refresh the vault online. No credential was supplied; check the account connection and try again.")) }
-            guard current(request, peer: peer), sessions.allSatisfy({ model?.session(for: $0.id) === $0 }) else {
+            guard ContinuousClock.now < deadline, current(request, peer: peer),
+                  sessions.allSatisfy({ model?.session(for: $0.id) === $0 }) else {
                 throw SecretsFailure(String(localized: "The request was cancelled, the account locked, or the profile changed."))
             }
             let selected = try request.profile.bindings.map { try item(for: $0) }
             try request.launch.verify(request.profile)
             let caller = try peer.caller()
+            if let unlock, unlock.caller != caller {
+                throw SecretsFailure(String(localized: "The calling process changed during approval. Run the command again."))
+            }
             let fingerprint = try credentialFingerprint(selected, profile: request.profile)
             grants.retain(revision: request.revision, credentialFingerprint: fingerprint, launch: request.launch, tool: request.profile.name)
             let binding = caller.map {
                 SecretsGrantBinding(caller: $0, helper: peer.executable.path, revision: request.revision,
                                     credentialFingerprint: fingerprint, launch: request.launch, tool: request.profile.name)
             }
-            let cached = binding.flatMap { grants.allowed($0) }
+            let cached = unlock == nil ? binding.flatMap { grants.allowed($0) } : nil
             let choice: SecretsGrantDuration?
             if let cached { choice = cached }
             else {
@@ -222,12 +275,9 @@ final class SecretsController: NSObject, NSWindowDelegate {
                     return Prompt.Credential(name: Self.display(item.name), account: Self.display(account.email + " · " + account.serverSummary),
                                              field: Self.display(binding.field.label), variable: binding.variable)
                 }
-                pending = Prompt(request: request, credential: credentials[0].name, account: credentials[0].account,
-                                 helper: peer.executable.path, deadline: deadline, caller: caller, credentials: credentials)
-                choice = await withCheckedContinuation { continuation in
-                    answer = continuation
-                    presentApproval()
-                }
+                choice = await requestApproval(Prompt(request: request, credential: credentials[0].name, account: credentials[0].account,
+                                                       helper: peer.executable.path, deadline: deadline, caller: caller, credentials: credentials,
+                                                       authenticatedOnUnlock: unlock?.authenticated == true))
             }
             guard let choice, ContinuousClock.now < deadline, current(request, peer: peer) else {
                 throw SecretsFailure(String(localized: "The launch was denied, cancelled, or expired. No command was started."))
@@ -264,18 +314,101 @@ final class SecretsController: NSObject, NSWindowDelegate {
         }
     }
 
-    func deny() { reset() }
+    private func requestApproval(_ prompt: Prompt) async -> SecretsGrantDuration? {
+        pending = prompt
+        return await withCheckedContinuation { continuation in
+            answer = continuation
+            presentApproval()
+        }
+    }
 
-    func allow(_ duration: SecretsGrantDuration = .once) {
-        guard let prompt = pending, !authenticating, gate.allows(prompt.request.nonce) else { return }
+    /// This request is never saved or sent over the server. A practice run shares
+    /// the normal approval gate and macOS authentication, but never reads or grants access.
+    func runPractice() async throws {
+        let unavailable = SecretsFailure(String(localized: "The practice tool couldn't start. Reinstall the signed app and try again."))
+        let cancelled = SecretsFailure(String(localized: "Practice cancelled. You can try again."))
+        let request: SecretsRunRequest
+        do {
+            request = try await Task.detached(priority: .userInitiated) {
+                guard let helper = TerminalHelperInstallation.practiceHelper() else { throw unavailable }
+                let profile = SecretsProfile(name: "practice", accountID: "sample", itemID: "sample",
+                    field: .hidden("api-key"), variable: PracticeTool.variable, executable: helper.path,
+                    arguments: [PracticeTool.argument], directory: helper.deletingLastPathComponent().path,
+                    displayName: String(localized: "Practice tool"))
+                return try SecretsRunRequest(profile: profile, revision: profile.revision(), launch: .capture(profile))
+            }.value
+        } catch { throw unavailable }
+
+        guard !Task.isCancelled, model?.isUnlocked == true else { throw cancelled }
+        do { try gate.begin(request.nonce) }
+        catch {
+            throw SecretsFailure(gate.isCoolingDown ? String(localized: "Try again in 10 seconds.")
+                : String(localized: "Finish the current approval before starting a practice run."))
+        }
+        defer { gate.finish(request.nonce) }
+        let deadline = ContinuousClock.now.advanced(by: Self.approvalTimeout)
+        let prompt = Prompt(request: request, credential: String(localized: "Triwarden practice key"),
+                            account: String(localized: "Setup Guide"), helper: request.profile.executable,
+                            deadline: deadline, isPractice: true)
+        let timeout = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            cancelPractice(request.nonce)
+        }
+        defer { timeout.cancel() }
+        let choice = await withTaskCancellationHandler {
+            await requestApproval(prompt)
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelPractice(request.nonce) }
+        }
+        guard choice == .once, !Task.isCancelled, gate.allows(request.nonce),
+              ContinuousClock.now < deadline, model?.isUnlocked == true else { throw cancelled }
+
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: request.launch.executable.path)
+        check.currentDirectoryURL = URL(fileURLWithPath: request.launch.directory)
+        check.arguments = request.profile.arguments
+        check.environment = try PracticeTool.environment()
+        check.standardInput = FileHandle.nullDevice
+        check.standardOutput = FileHandle.nullDevice
+        check.standardError = FileHandle.nullDevice
+        do {
+            try request.launch.verify(request.profile)
+            try check.run()
+        } catch { throw unavailable }
+        defer { if check.isRunning { check.terminate() } }
+        let finishBy = ContinuousClock.now.advanced(by: .seconds(5))
+        while check.isRunning, ContinuousClock.now < finishBy {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        guard !check.isRunning, check.terminationReason == .exit, check.terminationStatus == 0 else {
+            throw SecretsFailure(String(localized: "The practice tool didn't receive the sample key. Try again."))
+        }
+    }
+
+    private func cancelPractice(_ nonce: UUID) {
+        guard pending?.isPractice == true, pending?.request.nonce == nonce else { return }
+        complete(nil)
+    }
+
+    func deny() {
+        if pending?.isPractice == true { complete(nil) }
+        else { reset() }
+    }
+
+    func allow(_ duration: SecretsGrantDuration, for id: UUID) {
+        guard let prompt = pending, prompt.request.nonce == id, !authenticating, gate.allows(id) else { return }
+        guard ContinuousClock.now < prompt.deadline else { deny(); return }
         guard duration == .once || prompt.caller != nil else { return }
+        if prompt.confirmedByUnlock(duration) { complete(duration); return }
         authenticating = true
         let context = LAContext()
         authentication = context
         context.localizedCancelTitle = String(localized: "Deny")
         let reason: String
         switch duration {
-        case .once: reason = String(localized: "provide the selected API credentials to the saved development command once")
+        case .once:
+            reason = prompt.isPractice ? String(localized: "let the built-in tool check a sample key once")
+                : String(localized: "provide the selected API credentials to the saved development command once")
         case .tenMinutes: reason = String(localized: "allow the saved development command to use the selected API credentials for 10 minutes")
         case .untilLock: reason = String(localized: "allow the saved development command to use the selected API credentials until Triwarden locks")
         }
@@ -284,7 +417,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
                 localizedReason: reason)) == true
             guard let self, self.pending?.request.nonce == prompt.request.nonce else { return }
             if allowed && self.gate.allows(prompt.request.nonce) { self.complete(duration) }
-            else { self.reset() }
+            else { self.deny() }
         }
     }
 
@@ -333,12 +466,12 @@ final class SecretsController: NSObject, NSWindowDelegate {
                      (model?.sessions.count ?? 0) > 1 ? prompt.credentials.first?.account ?? prompt.account : nil]
                 .compactMap { $0 }.joined(separator: " · "),
             deadline: Date.now.addingTimeInterval(NotchStatusController.seconds(ContinuousClock.now.duration(to: prompt.deadline)))) { [weak self] choice in
-                guard let self else { return }
+                guard let self, pending?.request.nonce == id else { return }
                 switch choice {
                 case .deny: deny()
                 case .once, .tenMinutes, .untilLock:
                     model?.notch?.markBusy(id)
-                    allow(choice == .once ? .once : choice == .tenMinutes ? .tenMinutes : .untilLock)
+                    allow(choice == .once ? .once : choice == .tenMinutes ? .tenMinutes : .untilLock, for: id)
                 case .review:
                     windowRequested = true
                     model?.notch?.clearRequest(.tool)
@@ -348,14 +481,16 @@ final class SecretsController: NSObject, NSWindowDelegate {
     }
 
     private func showPanel() {
-        if panel == nil {
-            let height = min(720, max(520, (NSScreen.main?.visibleFrame.height ?? 800) - 80))
+        let practice = pending?.isPractice == true
+        if panel == nil || panelIsPractice != practice {
+            let minimum: CGFloat = practice ? SecretsApprovalView.practiceHeight : 520
+            let height = practice ? minimum : min(720, max(minimum, (NSScreen.main?.visibleFrame.height ?? 800) - 80))
             let panel = SecretsAccessPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: height),
                                 styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.title = String(localized: "Approve credential access")
             panel.titleVisibility = .hidden
             panel.titlebarAppearsTransparent = true
-            panel.contentMinSize = NSSize(width: 540, height: 520)
+            panel.contentMinSize = NSSize(width: 540, height: minimum)
             panel.isReleasedWhenClosed = false
             panel.isFloatingPanel = true
             panel.level = .floating
@@ -365,12 +500,13 @@ final class SecretsController: NSObject, NSWindowDelegate {
             panel.delegate = self
             panel.contentView = NSHostingView(rootView: SecretsApprovalPanelContent(controller: self))
             self.panel = panel
+            panelIsPractice = practice
         }
         panel?.center()
         panel?.makeKeyAndOrderFront(nil)
     }
 
-    func windowWillClose(_ notification: Notification) { reset() }
+    func windowWillClose(_ notification: Notification) { deny() }
 
     static func display(_ value: String) -> String {
         String(value.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format }.prefix(512))

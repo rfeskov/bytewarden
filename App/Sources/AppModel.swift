@@ -4,6 +4,7 @@ import TriCrypto
 import LocalAuthentication
 import Foundation
 import Observation
+import SSHAgent
 import SwiftUI
 import UserNotifications
 import VaultwardenAPI
@@ -290,6 +291,7 @@ final class AppModel {
         didSet {
             itemsRevision &+= 1
             frontTabMatches = nil
+            titleMatchCache = nil
         }
     }
     /// Counts each change to `items`. Something that worked the vault out once and kept the result (the item list,
@@ -297,6 +299,8 @@ final class AppModel {
     private(set) var itemsRevision = 0
     /// Only offsets into the current vault. Never keep a second copy of credentials after lock.
     @ObservationIgnored var frontTabMatches: (host: String, page: URL?, groups: [Set<String>], indices: [Int])?
+    /// The same for the window's title (see WindowTitleRules).
+    @ObservationIgnored var titleMatchCache: (title: String, general: AutoTypeRule?, matches: [WindowTitleMatch])?
     /// Items picked together in the list (⌘-click, ⇧-click, ⌘A) for one action on all of them.
     var multiSelection: Set<String> = []
 
@@ -571,6 +575,7 @@ final class AppModel {
     @ObservationIgnored private(set) var sshAgent: SSHAgentService!
     @ObservationIgnored private(set) var cli: CLIBridge!
     @ObservationIgnored private(set) var secrets: SecretsController!
+    @ObservationIgnored let accessUnlock = AccessUnlockController()
     @ObservationIgnored private var notchStatus: NotchStatusController?
     /// The notch, when it is set to take approval requests and can be seen now.
     var notchForApprovals: NotchStatusController? { notchStatus?.canPresentRequest() == true ? notchStatus : nil }
@@ -781,6 +786,7 @@ final class AppModel {
         didSet { if foreground?.host != oldValue?.host { frontTabMatches = nil } }
     }
     @ObservationIgnored var frontTabRead: Task<Void, Never>?
+    @ObservationIgnored var windowTitleRead: Task<Void, Never>?
     /// The last app the user was in other than Triwarden.
     @ObservationIgnored var lastOtherApp: NSRunningApplication?
     /// Snapshots: keep the context they set instead of reading the real front app.
@@ -926,19 +932,24 @@ final class AppModel {
         confirming = ConfirmRequest(title: title, message: message, action: action, destructive: destructive, run: run)
     }
 
+    func removalMessage(_ message: String, items: [VaultItem], permanent: Bool = false) -> String {
+        ToolRemovalImpact.message(message, removing: items, profiles: secrets?.profiles ?? [], permanent: permanent)
+    }
+
     /// Asks, then moves the item to Trash (the toast and ⌘Z can still take it back). Every delete asks first.
     func confirmTrash(_ item: VaultItem) {
         guard allowMutation([item.id]) else { return }
         let message = isCloud(item.accountId) ? String(localized: "You can restore it from Trash for \(Self.cloudTrashDays) days.")
                                     : String(localized: "You can restore it from Trash later.")
-        confirm(String(localized: "Move “\(item.name)” to Trash?"), message: message,
+        confirm(String(localized: "Move “\(item.name)” to Trash?"), message: removalMessage(message, items: [item]),
                 action: String(localized: "Move to Trash")) { [weak self] in await self?.trash(item) }
     }
 
     /// Asks, then deletes a trashed item for good.
     func confirmDeleteForever(_ item: VaultItem) {
         guard allowMutation([item.id]) else { return }
-        confirm(String(localized: "Delete “\(item.name)” forever?"), message: String(localized: "This can't be undone."),
+        confirm(String(localized: "Delete “\(item.name)” forever?"),
+                message: removalMessage(String(localized: "This can't be undone."), items: [item], permanent: true),
                 action: String(localized: "Delete Forever")) { [weak self] in await self?.deleteForever(item) }
     }
 
@@ -1003,18 +1014,16 @@ final class AppModel {
     #if DEBUG
     /// Self-tests run the agent with isolated history and permissions.
     func useSSHAgentForSelfTest(_ agent: SSHAgentService) { sshAgent = agent }
+    func enableNotchForSelfTest() { notchStatus = NotchStatusController(model: self) }
     #endif
 
-    /// An SSH signature is waiting for this account. The vault window comes forward on that account's lock screen,
-    /// where a line names the app and key that are waiting.
-    func offerUnlockForSSH(accountID: String) {
-        if accounts.contains(where: { $0.id == accountID }) {
-            if phase.id == Phase.locked.id {
-                unlockTargetID = accountID
-            } else if phase.id == Phase.vault.id, !isUnlocked(accountID) {
-                // Another account is open: show this account's own door, where the waiting line appears.
-                accountFocus = accountID
-            }
+    /// Only the explicit “Open Triwarden” action should bring the main window forward.
+    func openVaultForAccess(accountID: String) {
+        guard accounts.contains(where: { $0.id == accountID }) else { return }
+        if phase.id == Phase.locked.id {
+            unlockTargetID = accountID
+        } else if phase.id == Phase.vault.id, !isUnlocked(accountID) {
+            accountFocus = accountID
         }
         reopenForUnlock()
     }
@@ -1121,17 +1130,8 @@ final class AppModel {
     var hiddenInbox: Set<String> = []
 
     func hideInbox(_ id: String) {
-        // Swiping a waiting login away is Not Now: it shouldn't linger unseen with its password in memory.
-        if id.hasPrefix(Self.loginSaveNotePrefix) {
-            let saveID = String(id.dropFirst(Self.loginSaveNotePrefix.count))
-            Task { await cli.answerSave(saveID, save: false) }
-            return
-        }
         hiddenInbox.insert(id)
     }
-
-    /// Bell row ids for logins waiting to be saved.
-    static let loginSaveNotePrefix = "login-save-"
 
     /// Brings the vault forward and opens the bell.
     func revealInbox() {
@@ -1228,6 +1228,8 @@ final class AppModel {
     func logOut(_ accountId: String? = nil) {
         secrets?.reset()
         guard let id = accountId ?? unlockTarget?.id else { return }
+        accessUnlock.cancel(accountID: id)
+        sshAgent?.accountWillLock(id)
         sshAgent?.forgetPublicKeys(accountID: id)
         if let session = session(for: id) { session.close() }
         sessions.removeAll { $0.id == id }
@@ -1368,10 +1370,10 @@ final class AppModel {
 
     /// Copies a secret, hides it from clipboard managers, and clears it after the configured delay if unchanged.
     /// Copies non-secret text (config snippets, public keys) without the clipboard timer.
-    func copyPlain(_ value: String) {
+    func copyPlain(_ value: String, showConfirmation: Bool = true) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)
-        flash(String(localized: "Copied"))
+        if showConfirmation { flash(String(localized: "Copied")) }
     }
 
     /// Copies a secret, hides it from clipboard managers, and clears it after the configured delay if unchanged.
@@ -1732,11 +1734,26 @@ final class AppModel {
 
     enum TouchIDUnlockResult { case unlocked, retryWhenInteractive, stopped }
 
+    /// A background request opens just its account. Keep the user's current selection in an open vault.
+    func finishAccessUnlock(_ key: SymmetricKeyPair, accountID: String) {
+        guard let account = accounts.first(where: { $0.id == accountID }), !isUnlocked(accountID) else { return }
+        let alreadyOpen = !sessions.isEmpty
+        open(account, key: key).startResume()
+        if !alreadyOpen {
+            _ = beginGateTransition()
+            unlockTargetID = accountID
+            if let focusedAccountID, focusedAccountID != accountID { accountFocus = accountID }
+            phase = .vault
+        }
+        updateAccountDoor()
+        noteActivity()
+    }
+
     private func finishUnlock(_ keys: [String: SymmetricKeyPair], preferredAccountID: String? = nil) {
         for (id, key) in keys {
             guard let account = accounts.first(where: { $0.id == id }) else { continue }
             let session = open(account, key: key)
-            Task { await session.resume() }
+            session.startResume()
         }
         // A successful explicit unlock opens that account, regardless of a persisted focus on a locked account.
         // Touch ID can open several accounts: retain an already-open focus or prefer the displayed target.
@@ -1914,17 +1931,24 @@ final class AppModel {
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
-        let result = await Task.detached(priority: .userInitiated) { AccountStore.unlockWithPIN(id, pin: pin) }.value
+        let result = await checkPIN(pin, accountID: id)
+        if let key = result.key { finishUnlock([id: key], preferredAccountID: id) }
+        else { errorMessage = result.message }
+    }
+
+    /// Both the vault and compact unlock prompt use the same attempt counter and recovery messages.
+    func checkPIN(_ pin: String, accountID: String) async -> (key: SymmetricKeyPair?, message: String?) {
+        let result = await Task.detached(priority: .userInitiated) { AccountStore.unlockWithPIN(accountID, pin: pin) }.value
         switch result {
-        case .unlocked(let key)?: finishUnlock([id: key], preferredAccountID: id)
+        case .unlocked(let key)?: return (key, nil)
         case .wrong(let left)?:
-            errorMessage = String(localized: "Wrong PIN. ^[\(left) try](inflect: true) left.")
+            return (nil, String(localized: "Wrong PIN. ^[\(left) try](inflect: true) left."))
         case .erased?:
             pinRevision += 1
-            errorMessage = String(localized: "Too many wrong PINs, so the PIN is off. Use your master password.")
+            return (nil, String(localized: "Too many wrong PINs, so the PIN is off. Use your master password."))
         case nil:
             pinRevision += 1
-            errorMessage = String(localized: "PIN unlock isn't set up any more. Use your master password.")
+            return (nil, String(localized: "PIN unlock isn't set up any more. Use your master password."))
         }
     }
 
@@ -1947,6 +1971,8 @@ final class AppModel {
 
     /// Locks one account; the others stay open.
     func lock(_ accountId: String) {
+        accessUnlock.cancel(accountID: accountId)
+        sshAgent?.accountWillLock(accountId)
         secrets?.reset()
         IconStore.shared.clearMemory()
         ItemSort.forgetLetters()
@@ -1961,8 +1987,8 @@ final class AppModel {
 
     /// Recheck the current items at execution, including keyboard shortcuts and delayed callbacks.
     @discardableResult
-    func allowMutation(_ ids: [String]) -> Bool {
-        let chosen = items.filter { ids.contains($0.id) }
+    func allowMutation(_ ids: [String], accountID: String? = nil) -> Bool {
+        let chosen = items.filter { ids.contains($0.id) && (accountID == nil || $0.accountId == accountID) }
         guard chosen.allSatisfy(\.isSupported) else {
             flash(String(localized: "This item type is not supported yet. Use an updated Bitwarden client to make changes."))
             return false
@@ -2024,9 +2050,10 @@ final class AppModel {
     }
 
     @discardableResult
-    func updateItem(_ id: String, edit: CipherEdit) async -> Bool {
-        guard allowMutation([id]) else { return false }
-        guard let item = items.first(where: { $0.id == id }), let session = session(for: item) else { return offline() }
+    func updateItem(_ id: String, edit: CipherEdit, accountID: String? = nil) async -> Bool {
+        guard allowMutation([id], accountID: accountID) else { return false }
+        guard let item = items.first(where: { $0.id == id && (accountID == nil || $0.accountId == accountID) }),
+              let session = session(for: item.accountId) else { return offline() }
         do {
             try await session.update(id, edit: edit)
             return true
@@ -2239,12 +2266,18 @@ final class AppModel {
     func confirmBulk(_ action: AccountSession.Bulk, _ itemIDs: [String], then done: @escaping () -> Void = {}) {
         guard allowMutation(itemIDs) else { return }
         let n = itemIDs.count
+        func warning(_ text: String, permanent: Bool = false) -> String {
+            let ids = Set(itemIDs)
+            return removalMessage(text, items: items.filter { ids.contains($0.id) }, permanent: permanent)
+        }
         switch action {
         case .trash:
-            confirm(String(localized: "Move \(n) item(s) to Trash?"), message: String(localized: "You can restore them from Trash later."),
+            confirm(String(localized: "Move \(n) item(s) to Trash?"),
+                    message: warning(String(localized: "You can restore them from Trash later.")),
                     action: String(localized: "Move to Trash")) { [weak self] in await self?.bulk(.trash, itemIDs); done() }
         case .delete:
-            confirm(String(localized: "Delete \(n) item(s) forever?"), message: String(localized: "This can't be undone."),
+            confirm(String(localized: "Delete \(n) item(s) forever?"),
+                    message: warning(String(localized: "This can't be undone."), permanent: true),
                     action: String(localized: "Delete Forever")) { [weak self] in await self?.bulk(.delete, itemIDs); done() }
         default:
             Task { await bulk(action, itemIDs); done() }
@@ -2777,6 +2810,9 @@ final class AppModel {
     /// While an account is open here, AutoFill uses it without asking again; once it locks, AutoFill asks as before.
     /// Called whenever sessions open or close, and on the auto-lock tick to keep the backstop expiry moving.
     func syncAutoFillSessions() {
+        #if DEBUG
+        if AccountStore.namespace.hasPrefix("SSHLockedSelfTest-") { return }
+        #endif
         let open = Set(sessions.map(\.id))
         let closed = autoFillCleaned ? Array(autoFillSharedUntil.keys) : accounts.map(\.id)
         autoFillCleaned = true
@@ -2802,12 +2838,16 @@ final class AppModel {
     }
 
     private func lockIfConfiguredOnSleep() {
-        if isUnlocked, UserDefaults.standard.bool(forKey: Pref.lockOnSleep) { lock() }
+        guard UserDefaults.standard.bool(forKey: Pref.lockOnSleep) else { return }
+        // Even with no open sessions a password derivation may be in flight.
+        accessUnlock.cancel()
+        if isUnlocked { lock() }
     }
 
     /// Locks every account. `animated` (a lock the user asked for): the keys go at once, but the vault's contents stay
     /// on screen a moment longer, so the door can close over them before they're cleared.
     func lock(animated: Bool = false) {
+        accessUnlock.cancel()
         IconStore.shared.clearMemory()
         let transition = beginGateTransition()
         accountDoor = nil

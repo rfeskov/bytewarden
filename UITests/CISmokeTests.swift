@@ -26,10 +26,11 @@ final class CISmokeTests: XCTestCase {
     }
 
     /// `apiKeyTools`: the API-key pages and menu items, which start hidden for new users.
-    private func launchDemo(apiKeyTools: Bool = false) -> XCUIApplication {
+    private func launchDemo(apiKeyTools: Bool = false, section: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--demo", "--drawn-lists", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                "-ApplePersistenceIgnoreState", "YES"] + (apiKeyTools ? ["--show-api-key-tools"] : [])
+        if let section { app.launchArguments += ["--demo-section", section] }
         app.launch()
         app.activate()
         // macOS can launch the process with its SwiftUI window ordered behind the test runner.
@@ -37,6 +38,46 @@ final class CISmokeTests: XCTestCase {
         app.menuBars.menuBarItems["Window"].click()
         app.menuBars.menuBarItems["Window"].menus.menuItems["Triwarden"].firstMatch.click()
         return app
+    }
+
+    func testCodesTagSwipeDoesNotNavigateBack() {
+        continueAfterFailure = false
+        let app = launchDemo(section: "codes")
+        defer { app.terminate() }
+        let window = app.windows.firstMatch
+        let tags = window.groups["One-Time Codes"].scrollViews.firstMatch
+        let sidebar = window.descendants(matching: .any)["sidebar"].firstMatch
+        XCTAssertTrue(tags.waitForExistence(timeout: 10))
+
+        // At single-pane width an accidental back swipe replaces Codes with the sidebar.
+        func resize(to width: CGFloat) {
+            let left = window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            let edge = left.withOffset(CGVector(dx: window.frame.width - 1, dy: 0))
+            edge.click(forDuration: 0.2, thenDragTo: left.withOffset(CGVector(dx: width - 1, dy: 0)))
+        }
+        let originalWidth = window.frame.width
+        if originalWidth >= 640 { resize(to: 600) }
+        defer { if originalWidth >= 640 { resize(to: originalWidth) } }
+        XCTAssertLessThan(window.frame.width, 640)
+        XCTAssertTrue(tags.isHittable)
+        XCTAssertFalse(sidebar.exists)
+
+        // On macOS the first scroll event can land at the previous pointer location.
+        // Even at the leading edge, a swipe in the row belongs to the tags.
+        tags.hover()
+        tags.swipeRight(velocity: XCUIGestureVelocity(rawValue: 300))
+        XCTAssertTrue(tags.isHittable)
+        XCTAssertFalse(sidebar.exists)
+
+        let card = window.buttons["GitHub"].firstMatch
+        card.hover()
+        card.swipeRight()
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        XCTAssertFalse(tags.exists)
+        sidebar.hover()
+        sidebar.swipeLeft()
+        XCTAssertTrue(tags.waitForExistence(timeout: 5))
+        XCTAssertFalse(sidebar.exists)
     }
 
     func testDemoVaultOpensAndLocks() {
@@ -171,6 +212,43 @@ final class CISmokeTests: XCTestCase {
         let discard = app.windows.firstMatch.sheets.buttons["Discard"].firstMatch
         if discard.waitForExistence(timeout: 3) { discard.click() }
         XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+    }
+
+    func testOneSavedKeyCanStartSeparateToolSetups() {
+        continueAfterFailure = false
+        let app = launchDemo(apiKeyTools: true)
+        defer { app.terminate() }
+        let key = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Anthropic development")).firstMatch
+        XCTAssertTrue(key.waitForExistence(timeout: 15))
+        key.click()
+        app.buttons["provideAPIKeyToTool"].firstMatch.click()
+        let multiple = app.buttons["chooseMultipleTools"].firstMatch
+        XCTAssertTrue(multiple.waitForExistence(timeout: 5))
+        multiple.click()
+        let claude = app.checkBoxes["chooseTool-claudeCode"].firstMatch
+        XCTAssertTrue(claude.waitForExistence(timeout: 5))
+        claude.click()
+        app.checkBoxes["chooseTool-aider"].firstMatch.click()
+        app.buttons["Continue"].firstMatch.click()
+        let name = app.textFields["toolLaunchName"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Claude Code")
+        app.buttons["Skip Tool"].firstMatch.click()
+        let nextTool = app.textFields.matching(NSPredicate(format: "identifier == %@ AND value == %@", "toolLaunchName", "Aider"))
+        XCTAssertTrue(nextTool.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["toolLaunchVariable"].firstMatch.value as? String, "ANTHROPIC_API_KEY")
+        XCTAssertEqual(app.secureTextFields.count, 0)
+        app.buttons["Skip Tool"].firstMatch.click()
+        let retry = app.buttons["retryTool-aider"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["retryTool-claudeCode"].firstMatch.exists)
+        retry.click()
+        XCTAssertTrue(nextTool.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Back"].firstMatch.click()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        let done = app.buttons["finishToolBatch"].firstMatch
+        done.click()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
     }
 
     func testAPIKeyVariableSuggestionsPreserveCustomNames() {

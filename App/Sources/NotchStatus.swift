@@ -57,7 +57,8 @@ struct NotchGeometry: Equatable {
     var height: CGFloat
     var hasNotch: Bool
 
-    static let wing: CGFloat = 64
+    /// Space on each side of what the closed status shows beside the camera housing.
+    static let wingPadding: CGFloat = 8
     static let expandedWidth: CGFloat = 440
     static let rowHeight: CGFloat = 48
     static let heroHeight: CGFloat = 104
@@ -65,6 +66,7 @@ struct NotchGeometry: Equatable {
     static let maxRows = 4
     /// The concave flare where the shape meets the screen's top edge.
     static let shoulder: CGFloat = 8
+    static let expandedShoulder: CGFloat = 14
 
     static func of(_ screen: NSScreen) -> NotchGeometry {
         let top = screen.safeAreaInsets.top
@@ -74,20 +76,33 @@ struct NotchGeometry: Equatable {
         return .init(notchWidth: 0, height: 32, hasNotch: false)
     }
 
-    var collapsed: CGSize {
-        hasNotch ? CGSize(width: notchWidth + Self.wing * 2 + Self.shoulder * 2, height: height)
+    /// Only as wide as what it shows, with both sides of the camera housing equal so the shape stays centred on it.
+    func collapsed(_ wings: NotchWings) -> CGSize {
+        hasNotch ? CGSize(width: notchWidth + wings.side * 2 + Self.shoulder * 2, height: height)
                  : CGSize(width: 212, height: height)
     }
 
-    var request: CGSize { CGSize(width: max(collapsed.width, Self.expandedWidth), height: height + 132) }
+    /// Wide enough for the buttons in the app's language: they don't shrink, and German or French ones need more room.
+    @MainActor var request: CGSize {
+        CGSize(width: max(Self.expandedWidth, NotchRequestCard.minWidth + Self.expandedShoulder * 2),
+               height: height + 132)
+    }
 
     func expanded(rows: Int) -> CGSize {
         // The soonest approval is the hero; the rest sit in a list under it.
         let others = max(0, rows - 1)
         let listed = min(others, Self.maxRows - 1) + (others > Self.maxRows - 1 ? 1 : 0)
-        return CGSize(width: max(collapsed.width, Self.expandedWidth),
+        return CGSize(width: Self.expandedWidth,
                       height: height + Self.heroHeight + CGFloat(listed) * Self.rowHeight + (listed > 0 ? 10 : 0) + Self.footerHeight)
     }
+}
+
+/// How much room the closed status needs on each side of the camera housing, measured from its content.
+struct NotchWings: Equatable {
+    var leading: CGFloat = 0
+    var trailing: CGFloat = 0
+    /// Both sides take the wider one's width.
+    var side: CGFloat { max(leading, trailing) }
 }
 
 /// Another app that keeps its own window over the notch (NotchNook, Boring Notch and the like). Settings reads it
@@ -133,7 +148,7 @@ final class NotchOccupancy {
 
 /// An approval waiting for an answer, shown in the notch instead of a window. References and names only.
 struct NotchRequest: Identifiable {
-    enum Kind { case ssh, tool }
+    enum Kind { case ssh, tool, unlock }
     enum Choice { case deny, once, tenMinutes, untilLock, review }
     let id: UUID
     let kind: Kind
@@ -145,6 +160,7 @@ struct NotchRequest: Identifiable {
     var waiting = 1
     var leadsWithUntilLock = false
     var busy = false
+    var unlock: AccessUnlockPrompt? = nil
     let choose: (Choice) -> Void
 }
 
@@ -153,12 +169,19 @@ final class NotchStatusState {
     var items: [NotchAccessItem] = []
     var expanded = false
     var geometry = NotchGeometry(notchWidth: 200, height: 32, hasNotch: true)
+    var wings = NotchWings()
     /// Which edge the capsule grows from, so a corner placement opens away from the screen edge.
     var alignment: HorizontalAlignment = .center
     /// False while growing out of the notch and while shrinking back into it.
     var present = false
     /// Shown in place of the list until answered.
     var request: NotchRequest?
+    var requestSize: CGSize {
+        if request?.unlock != nil {
+            return CGSize(width: NotchGeometry.expandedWidth, height: geometry.height + 212)
+        }
+        return geometry.request
+    }
 }
 
 /// Shows active temporary access at the notch while there is any. Hovering opens the list, where each approval
@@ -185,6 +208,9 @@ final class NotchStatusController {
     private var demo: [NotchAccessItem] = []
     private var demoEnd: Task<Void, Never>?
 
+    /// Exercise the real panel with synthetic requests and no vault, observers or approval preferences.
+    init() {}
+
     func showDemo() {
         demo = [
             .init(source: .tool(UUID()), symbol: "sparkles", title: "Claude Code", detail: "zsh (PID 4120) · 1 key", expires: .now.addingTimeInterval(90)),
@@ -202,7 +228,7 @@ final class NotchStatusController {
 
     /// A sample SSH request; any answer just clears it.
     func showRequestDemo() {
-        present(NotchRequest(id: UUID(), kind: .ssh, symbol: "key.fill", title: "Terminal", subtitle: "wants to sign with GitHub development",
+        present(NotchRequest(id: UUID(), kind: .ssh, symbol: "key.fill", title: "Terminal", subtitle: String(localized: "wants to sign with \("GitHub development")"),
                              detail: "git", deadline: .now.addingTimeInterval(60), waiting: 2) { [weak self] _ in self?.clearRequest(.ssh) })
     }
     #endif
@@ -278,7 +304,10 @@ final class NotchStatusController {
     }
 
     private func refresh() {
-        guard let model else { return }
+        guard let model else {
+            if state.request == nil { hide() }
+            return
+        }
         var items = Self.enabled ? Self.items(model) : []
         #if DEBUG
         demo.removeAll { $0.expires.map { $0 <= .now } ?? false }
@@ -290,6 +319,7 @@ final class NotchStatusController {
         if let request = state.request, fullScreen || !Self.hostsApprovals {
             // Somewhere the notch can't be seen: answer in a window instead.
             state.request = nil
+            releaseKeyboard()
             request.choose(.review)
         }
         guard !items.isEmpty || state.request != nil, !fullScreen else { hide(); return }
@@ -439,7 +469,7 @@ final class NotchStatusController {
     /// instead of the window jumping. Clicks outside the visible shape pass through to whatever is underneath.
     private var canvas: CGSize {
         let g = state.geometry
-        let largest = [g.collapsed, g.expanded(rows: state.items.count), state.request != nil ? g.request : .zero]
+        let largest = [g.collapsed(state.wings), g.expanded(rows: state.items.count), state.request != nil ? state.requestSize : .zero]
         return CGSize(width: largest.map(\.width).max() ?? 0, height: (largest.map(\.height).max() ?? 0) + 30)
     }
 
@@ -482,7 +512,7 @@ final class NotchStatusController {
     /// Moving the status anywhere switches to the dragged position and remembers it. Closed while moving, so the
     /// list doesn't sweep across the screen.
     private func drag(_ phase: NotchDragPhase) {
-        guard let panel else { return }
+        guard state.request == nil, let panel else { return }
         let mouse = NSEvent.mouseLocation
         switch phase {
         case .changed:
@@ -491,7 +521,7 @@ final class NotchStatusController {
                 if state.expanded { state.expanded = false; resize(animated: false) }
                 state.geometry = .init(notchWidth: 0, height: 32, hasNotch: false)
                 state.alignment = .center
-                let size = state.geometry.collapsed
+                let size = state.geometry.collapsed(state.wings)
                 panel.setFrame(NSRect(x: mouse.x - size.width / 2, y: panel.frame.maxY - size.height, width: size.width, height: size.height), display: true)
                 dragStart = (mouse, CGPoint(x: panel.frame.midX, y: panel.frame.maxY))
             }
@@ -565,6 +595,11 @@ final class NotchStatusController {
 
     /// Shows or updates a waiting request. The same request refreshing (a new waiting count) keeps its state.
     func present(_ request: NotchRequest) {
+        // A second client must never replace a live password field or answer another client's request.
+        if let current = state.request, current.kind != request.kind || (current.kind == .unlock && current.id != request.id) {
+            request.choose(.review)
+            return
+        }
         var request = request
         if let current = state.request, current.id == request.id { request.busy = current.busy }
         let fresh = state.request?.id != request.id
@@ -583,12 +618,22 @@ final class NotchStatusController {
         if state.request?.id == id { state.request?.busy = true }
     }
 
-    func clearRequest(_ kind: NotchRequest.Kind) {
-        guard state.request?.kind == kind else { return }
-        state.request = nil
+    func revealUnlock(id: UUID) -> Bool {
+        guard state.request?.kind == .unlock, state.request?.id == id else { return false }
+        panel?.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    private func releaseKeyboard() {
         (panel as? NotchPanel)?.acceptsKey = false
         panel?.resignKey()
         state.expanded = false
+    }
+
+    func clearRequest(_ kind: NotchRequest.Kind) {
+        guard state.request?.kind == kind else { return }
+        state.request = nil
+        releaseKeyboard()
         refresh()
         resize(animated: false)
     }
@@ -620,7 +665,7 @@ final class NotchStatusController {
     /// The visible shape, in the hosting view's coordinates (origin bottom-left).
     private func hitRect() -> CGRect {
         let g = state.geometry
-        let size = state.request != nil ? g.request : state.expanded ? g.expanded(rows: state.items.count) : g.collapsed
+        let size = state.request != nil ? state.requestSize : state.expanded ? g.expanded(rows: state.items.count) : g.collapsed(state.wings)
         let canvas = canvas
         let x: CGFloat = switch state.alignment {
         case .leading: 0
@@ -693,11 +738,11 @@ struct NotchStatusView: View {
             return geometry.hasNotch ? CGSize(width: geometry.notchWidth + NotchGeometry.shoulder * 2, height: geometry.height)
                                      : CGSize(width: 44, height: 10)
         }
-        if state.request != nil { return geometry.request }
-        return state.expanded ? geometry.expanded(rows: state.items.count) : geometry.collapsed
+        if state.request != nil { return state.requestSize }
+        return state.expanded ? geometry.expanded(rows: state.items.count) : geometry.collapsed(state.wings)
     }
     private var bottomRadius: CGFloat { state.expanded ? 36 : geometry.hasNotch ? 10 : geometry.height / 2 }
-    private var shoulder: CGFloat { state.expanded ? 14 : NotchGeometry.shoulder }
+    private var shoulder: CGFloat { state.expanded ? NotchGeometry.expandedShoulder : NotchGeometry.shoulder }
     /// One spring for size, corners and content, so they move as one. Interruptible: reversing mid-way carries
     /// the current velocity instead of restarting.
     private var spring: Animation { .interpolatingSpring(mass: 1, stiffness: 260, damping: 26) }
@@ -716,7 +761,13 @@ struct NotchStatusView: View {
                     .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
                         .onChanged { _ in drag(.changed) }.onEnded { _ in drag(.ended) })
                 if let request = state.request {
-                    NotchRequestCard(request: request)
+                    Group {
+                        if let unlock = request.unlock {
+                            AccessUnlockCard(prompt: unlock).id(ObjectIdentifier(unlock))
+                        } else {
+                            NotchRequestCard(request: request)
+                        }
+                    }
                         .transition(.asymmetric(insertion: contentIn.animation(spring.delay(0.05)),
                                                 removal: contentIn.animation(.easeIn(duration: 0.1))))
                 } else if state.expanded {
@@ -737,6 +788,7 @@ struct NotchStatusView: View {
         .animation(spring, value: state.expanded)
         .animation(spring, value: state.present)
         .animation(spring, value: state.items.map(\.id))
+        .animation(spring, value: state.wings)
         .animation(spring, value: state.request?.id)
         .animation(spring, value: state.request?.busy)
     }
@@ -750,7 +802,7 @@ struct NotchStatusView: View {
 
     /// What has access on the left, how long on the right, the camera in between.
     private var band: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             HStack(spacing: 6) {
                 glyph(state.items.first, size: 20)
                 if state.items.count > 1 {
@@ -759,14 +811,20 @@ struct NotchStatusView: View {
                         .contentTransition(.numericText())
                 }
             }
-            if geometry.hasNotch { Spacer(minLength: geometry.notchWidth) } else {
+            .fixedSize().padding(.horizontal, NotchGeometry.wingPadding)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { state.wings.leading = $0 }
+            .frame(width: geometry.hasNotch ? state.wings.side : nil, alignment: .leading)
+            if geometry.hasNotch { Color.clear.frame(width: geometry.notchWidth) } else {
                 Text(verbatim: state.items.first?.title ?? "").font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white).lineLimit(1)
-                Spacer(minLength: 4)
+                Spacer(minLength: 0)
             }
-            countdown(state.items.first, ring: 18)
+            // At least as wide as the glyph opposite, so a lone lock sits as far from its edge.
+            countdown(state.items.first, ring: 18).frame(minWidth: 20)
+                .fixedSize().padding(.horizontal, NotchGeometry.wingPadding)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { state.wings.trailing = $0 }
+                .frame(width: geometry.hasNotch ? state.wings.side : nil, alignment: .trailing)
         }
-        .padding(.leading, geometry.hasNotch ? 14 : 8).padding(.trailing, geometry.hasNotch ? 12 : 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(state.items.count == 1 ? "1 app or tool has temporary access" : "\(state.items.count) apps or tools have temporary access"))
         .accessibilityAddTraits(.isButton)
@@ -976,9 +1034,13 @@ private struct NotchEndButton: View {
 }
 
 /// An approval answered in the notch: who asks for what, the time left, and the choices. Return allows (once, or
-/// until lock when that leads), Esc denies, and Details opens the full card. macOS authentication still follows.
+/// until lock when that leads), Esc denies, ⌘1 to ⌘3 pick a duration, and Details (⌘I) opens the full card. macOS
+/// authentication still follows.
 private struct NotchRequestCard: View {
     let request: NotchRequest
+
+    private static let padding: CGFloat = 22
+    static var minWidth: CGFloat { NotchRequestButtons.width + padding * 2 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1005,22 +1067,12 @@ private struct NotchRequestCard: View {
                     Text("Confirm with Touch ID or your password…").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                 }.frame(height: 30)
             } else {
-                HStack(spacing: 6) {
-                    pill("Deny", style: .quiet) { request.choose(.deny) }.keyboardShortcut(.cancelAction)
-                    pill("Details…", style: .text) { request.choose(.review) }
-                    Spacer(minLength: 4)
-                    pill("10 min", style: .quiet) { request.choose(.tenMinutes) }
-                    if request.leadsWithUntilLock {
-                        pill("Once", style: .quiet) { request.choose(.once) }
-                        pill("Until Lock", style: .primary) { request.choose(.untilLock) }.keyboardShortcut(.defaultAction)
-                    } else {
-                        pill("Until Lock", style: .quiet) { request.choose(.untilLock) }
-                        pill("Allow Once", style: .primary) { request.choose(.once) }.keyboardShortcut(.defaultAction)
-                    }
-                }
+                NotchRequestButtons(leadsWithUntilLock: request.leadsWithUntilLock, choose: request.choose)
+                    // New buttons per request: a shortcut otherwise keeps answering the request it was first shown for.
+                    .id(request.id)
             }
         }
-        .padding(.horizontal, 22).padding(.bottom, 18).padding(.top, 4)
+        .padding(.horizontal, Self.padding).padding(.bottom, 18).padding(.top, 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: request.title + ", " + request.subtitle))
     }
@@ -1041,14 +1093,46 @@ private struct NotchRequestCard: View {
             }.animation(.linear(duration: 1), value: left)
         }
     }
+}
+
+private struct NotchRequestButtons: View {
+    let leadsWithUntilLock: Bool
+    let choose: (NotchRequest.Choice) -> Void
+
+    /// The wider of the two button rows. Changing the app's language relaunches it, so measuring once is enough.
+    static let width: CGFloat = [false, true].map {
+        NSHostingView(rootView: NotchRequestButtons(leadsWithUntilLock: $0) { _ in }).fittingSize.width.rounded(.up)
+    }.max() ?? 0
+
+    var body: some View {
+        HStack(spacing: 6) {
+            pill("Deny", keys: "Esc", style: .quiet) { choose(.deny) }.keyboardShortcut(.cancelAction)
+            pill("Details…", keys: "⌘I", style: .text) { choose(.review) }.keyboardShortcut("i")
+            Spacer(minLength: 4)
+            // A number always means the same duration, whichever choice leads, so a learned key never grants more.
+            pill("10 min", keys: "⌘2", style: .quiet) { choose(.tenMinutes) }.keyboardShortcut("2")
+            if leadsWithUntilLock {
+                pill("Once", keys: "⌘1", style: .quiet) { choose(.once) }.keyboardShortcut("1")
+                pill("Until Lock", keys: "↵", style: .primary) { choose(.untilLock) }.keyboardShortcut(.defaultAction)
+            } else {
+                pill("Until Lock", keys: "⌘3", style: .quiet) { choose(.untilLock) }.keyboardShortcut("3")
+                pill("Allow Once", keys: "↵", style: .primary) { choose(.once) }.keyboardShortcut(.defaultAction)
+            }
+        }
+    }
 
     private enum PillStyle { case primary, quiet, text }
 
-    private func pill(_ title: LocalizedStringKey, style: PillStyle, action: @escaping () -> Void) -> some View {
+    private func pill(_ title: LocalizedStringKey, keys: String, style: PillStyle, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .semibold))
+            HStack(spacing: 7) {
+                Text(title).font(.system(size: 12, weight: .semibold))
+                // The notch is black in both appearances, so the keycap follows the button, not the system.
+                KeyCap(key: keys).environment(\.colorScheme, style == .primary ? .light : .dark)
+                    .opacity(style == .text ? 0.55 : 0.8).accessibilityHidden(true)
+            }
                 .foregroundStyle(style == .primary ? Color.black : .white.opacity(style == .text ? 0.55 : 0.9))
-                .padding(.horizontal, style == .text ? 4 : 12).padding(.vertical, 7)
+                .padding(.leading, style == .text ? 4 : 12).padding(.trailing, style == .text ? 4 : 6).padding(.vertical, 4.5)
                 .background(style == .primary ? AnyShapeStyle(Color.white) : AnyShapeStyle(.white.opacity(style == .text ? 0 : 0.12)), in: Capsule())
                 .fixedSize()
         }.buttonStyle(.plain)

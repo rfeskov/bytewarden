@@ -28,12 +28,33 @@ enum Snapshot {
         model.previewUnlocked = true; model.phase = .vault
         model.showsAPIKeyTools = true
         model.items = ToolsPreviewFixture.keys() + ToolsPreviewFixture.realKeys
+        // Same email and cipher ID on different servers. Keep the long, single-vault list too.
+        let multiple = AppModel()
+        multiple.previewUnlocked = true
+        multiple.setPreviewAccounts(model.accounts + [SavedAccount(id: "work", email: "alex@example.com",
+            serverKind: "selfHosted", serverURL: "https://work.example.org", kdf: .pbkdf2(iterations: 600_000), protectedUserKey: "")])
+        multiple.items = Array(ToolsPreviewFixture.realKeys.prefix(2)) + ToolsPreviewFixture.realKeys.map { key in
+            var copy = key
+            copy.accountId = "work"
+            return copy
+        }
+        let selection = ToolBrowserIndex.Reference(account: "work", item: "real-anthropic")
         let profiles = ToolsPreviewFixture.profiles(64)
         let real = ToolsPreviewFixture.realTools
+        let reference = ToolLaunchReference(accountID: real[0].accountID, itemID: real[0].itemID)
+        let sharedKey = ToolBrowserIndex.Reference(account: reference.accountID, item: reference.itemID)
+        let programs: Set<ToolLaunchRecipe> = [.claudeCode, .aider, .opencode]
+        let batch = ToolSetupBatch(key: sharedKey, selection: programs, capacity: 64)
+        let picker = ToolRecipePicker(key: model.toolKeyChoices.first { $0.id == sharedKey },
+                                      capacity: 64, selection: programs, choose: { _ in })
         let envImport = try? EnvImportFile(data: Data("OPENAI_API_KEY=test-only-one\nSEARCH_API_KEY=test-only-two\nPORT=3000\nVITE_PUBLIC_KEY=test-only-public\nNODE_OPTIONS=--require=disabled\n".utf8))
         var long = profiles[0]
         long.displayName = "Documentation and research assistant for customer support projects across multiple development environments"
         long.directory = "/Users/alex/Projects/customer-support-and-documentation-assistant/experiments/knowledge-base"
+        var pending = PendingLoginSave(host: "example.com", scheme: "https", username: "alex@example.com",
+                                       password: "test-only", accountID: "demo")
+        pending.choices = [.init(id: "a", name: "Example", detail: "alex@example.com · vault.example.com"),
+                           .init(id: "b", name: "Example", detail: "alex@example.com · vault.example.org")]
         var grants = SecretsGrantStore()
         var target = real[0]; target.executable = "/usr/bin/true"; target.directory = "/tmp"
         if let launch = try? LaunchIdentity.capture(target) {
@@ -56,10 +77,34 @@ enum Snapshot {
             let date: Date = Date.now.addingTimeInterval(-Double(n * 60))
             let via: String = n % 2 == 0 ? "ssh" : "git"
             return SSHAccessEvent(id: UUID(), date: date, appName: "Terminal \(n % 12)", via: via,
-                                  path: "/usr/bin/ssh", keyName: "Development Key \(n % 16)", outcome: outcomes[n % 8])
+                                  path: "/usr/bin/ssh", keyName: "Development Key \(n % 16)", outcome: outcomes[n % 8],
+                                  operation: [SSHOperationRecord(kind: "login", detail: "git"), SSHOperationRecord(kind: "git"), nil][n % 3])
         }
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let views: [(String, AnyView, CGSize)] = [
+            // Type-check each group separately to keep Swift's type inference bounded.
+            var views: [(String, AnyView, CGSize)] = [
+                ("workflow-keys", AnyView(ToolKeyPicker(create: {}, choose: { _ in })), CGSize(width: 480, height: 500)),
+                ("workflow-keys-multiple", AnyView(ToolKeyPicker(selected: selection, choose: { _ in }).environment(multiple)), CGSize(width: 480, height: 500)),
+                ("workflow-review", AnyView(ToolLaunchSetup(reference: reference, previewReview: true, previewProfile: real[0])), CGSize(width: 640, height: 820)),
+                ("workflow-add", AnyView(ToolLaunchSetup(reference: reference)), CGSize(width: 640, height: 680)),
+                ("workflow-multiple", AnyView(picker), CGSize(width: 500, height: 584)),
+                ("workflow-multiple-step", AnyView(ToolLaunchSetup(reference: reference, batch: batch)), CGSize(width: 640, height: 720)),
+            ]
+            if var completed = batch, var skipped = batch {
+                completed.advance(saved: real[0].name)
+                completed.advance(saved: real[4].name)
+                completed.advance(saved: nil)
+                while !skipped.isComplete { skipped.advance(saved: nil) }
+                let size = CGSize(width: 640, height: 560)
+                let summary = ToolSetupSummary(batch: .constant(completed), guided: false, finish: { _ in },
+                                               previewProfiles: real)
+                let setup = ToolSetupSummary(batch: .constant(completed), guided: true, finish: { _ in },
+                                             previewProfiles: real, previewHelper: .missingLink)
+                views.append(("workflow-summary", AnyView(summary), size))
+                views.append(("workflow-summary-helper", AnyView(setup), size))
+                views.append(("workflow-summary-skipped", AnyView(ToolLaunchSetup(reference: reference, batch: skipped)), size))
+            }
+            views += [
                 ("guide-key", AnyView(ToolSetupGuide(previewStep: .key, previewProfiles: [])), CGSize(width: 640, height: 640)),
                 ("guide-tool", AnyView(ToolSetupGuide(previewStep: .tool, previewProfiles: real)), CGSize(width: 640, height: 640)),
                 ("guide-tool-selected", AnyView(ToolSetupGuide(previewStep: .tool, previewProfiles: [real[0]])), CGSize(width: 640, height: 640)),
@@ -70,6 +115,8 @@ enum Snapshot {
                 ("env-import", AnyView(EnvKeyImportSheet(previewFile: envImport)), CGSize(width: 600, height: 640)),
                 ("env-export", AnyView(EnvReferenceExport(profile: real[2])), CGSize(width: 520, height: 480)),
                 ("env-saved", AnyView(EnvReferenceExport(profile: real[2], previewSavedURL: URL(fileURLWithPath: "/Users/alex/Projects/storefront/.env.triwarden"))), CGSize(width: 520, height: 480)),
+            ]
+            views += [
                 ("ready-detail", AnyView(ToolLaunchesPane(previewProfiles: [real[2]], previewDetail: true)), CGSize(width: 440, height: 780)),
                 ("repair-key", AnyView(ToolLaunchesPane(previewProfiles: [ToolsPreviewFixture.profiles(4, keys: 1)[3]], previewDetail: true)), CGSize(width: 440, height: 900)),
                 ("repair-paused", AnyView(ToolLaunchesPane(previewProfiles: [real[6]], previewDetail: true)), CGSize(width: 440, height: 900)),
@@ -78,6 +125,8 @@ enum Snapshot {
                 ("repair-helper-detail", AnyView(ToolLaunchesPane(previewProfiles: [real[0]], previewDetail: true, previewHelperState: .wrongLink)), CGSize(width: 440, height: 780)),
                 ("helper-setup", AnyView(TerminalHelperSetup()), CGSize(width: 580, height: 600)),
                 ("launch-advanced", AnyView(ToolLaunchesPane(previewProfiles: Array(profiles.prefix(1)), previewDetail: true, previewAdvanced: true)), CGSize(width: 740, height: 1000)),
+            ]
+            views += [
                 ("empty", AnyView(ToolLaunchesPane(previewProfiles: [])), CGSize(width: 1040, height: 720)),
                 ("one", AnyView(ToolLaunchesPane(previewProfiles: [real[0]])), CGSize(width: 1040, height: 760)),
                 ("real", AnyView(ToolLaunchesPane(previewProfiles: real)), CGSize(width: 1040, height: 760)),
@@ -89,12 +138,18 @@ enum Snapshot {
                 ("attention", AnyView(ToolLaunchesPane(previewProfiles: profiles, previewFilter: .attention)), CGSize(width: 1040, height: 760)),
                 ("duplicates", AnyView(ToolLaunchesPane(previewProfiles: profiles, previewQuery: "Shared assistant")), CGSize(width: 1040, height: 760)),
                 ("long", AnyView(ToolLaunchesPane(previewProfiles: [long], previewDetail: true)), CGSize(width: 440, height: 820)),
+            ]
+            views += [
                 ("access", AnyView(AccessPane(previewProfiles: real, previewGrants: grants.activeGrants(), previewSSHTrusts: sshTrusts, previewAlways: always, previewHistory: history)), CGSize(width: 960, height: 850)),
                 ("access-compact", AnyView(AccessPane(previewProfiles: real, previewGrants: grants.activeGrants(), previewSSHTrusts: sshTrusts, previewAlways: always, previewHistory: history)), CGSize(width: 440, height: 800)),
+                ("workflow-login", AnyView(PendingLoginRow(save: pending).padding(12)), CGSize(width: 380, height: 180)),
                 ("history-200", AnyView(AccessPane(previewProfiles: [], previewGrants: [], previewSSHTrusts: [], previewAlways: [], previewHistory: history, previewShowsHistory: true)), CGSize(width: 960, height: 760)),
                 ("notch-collapsed", AnyView(NotchPreview(expanded: false, notch: true, real: real)), CGSize(width: 620, height: 380)),
+                ("notch-collapsed-one", AnyView(NotchPreview(expanded: false, notch: true, real: real, one: true)), CGSize(width: 620, height: 380)),
+                ("notch-collapsed-until-lock", AnyView(NotchPreview(expanded: false, notch: true, real: real, untilLock: true)), CGSize(width: 620, height: 380)),
                 ("notch-expanded", AnyView(NotchPreview(expanded: true, notch: true, real: real)), CGSize(width: 620, height: 380)),
-                ("notch-request", AnyView(NotchPreview(expanded: true, notch: true, real: real, request: true)), CGSize(width: 620, height: 380)),
+                ("notch-request", AnyView(NotchPreview(expanded: true, notch: true, real: real, request: true)), CGSize(width: 760, height: 380)),
+                ("notch-request-until-lock", AnyView(NotchPreview(expanded: true, notch: true, real: real, request: true, leadsWithUntilLock: true)), CGSize(width: 760, height: 380)),
                 ("notch-capsule", AnyView(NotchPreview(expanded: false, notch: false, real: real)), CGSize(width: 620, height: 380)),
                 ("history-compact", AnyView(AccessPane(previewProfiles: [], previewGrants: [], previewSSHTrusts: [], previewAlways: [], previewHistory: history, previewShowsHistory: true)), CGSize(width: 440, height: 800))
             ]
@@ -183,13 +238,23 @@ enum Snapshot {
             ("compact", .aqua, CGSize(width: 500, height: 460), false, false, 24),
             ("repeat", .darkAqua, CGSize(width: 560, height: 660), true, false, 18),
             ("long", .aqua, CGSize(width: 560, height: 660), false, true, 12),
-            ("urgent", .darkAqua, CGSize(width: 500, height: 460), false, false, 5)
+            ("urgent", .darkAqua, CGSize(width: 500, height: 460), false, false, 5),
+            ("git", .darkAqua, CGSize(width: 560, height: 660), false, false, 50),
+            ("unrecognized", .aqua, CGSize(width: 560, height: 660), false, false, 50),
+            ("unverified", .aqua, CGSize(width: 560, height: 660), false, false, 50)
         ]
         for (name, appearance, size, repeated, long, seconds) in cases {
+            let operation: SSHOperation = switch name {
+            case "git": .git
+            case "unrecognized": .unrecognized(digest: Data([1]))
+            case "long": .login(user: "deploy-documentation-and-support", hostKey: Data([1]))
+            default: .login(user: "git", hostKey: nil)
+            }
             let prompt = SSHPrompt(id: UUID(), trustKey: "synthetic", displayName: long ? "Local development assistant with a long application name" : "Terminal",
                 via: "ssh", path: long ? "/Users/alex/Projects/development-assistant/tools/isolated-environment/bin/ssh" : "/usr/bin/ssh",
                 keyID: "synthetic", keyName: long ? "Development signing key for documentation and customer support projects" : "GitHub · development",
-                appPath: long ? nil : "/System/Applications/Utilities/Terminal.app", waitingCount: repeated ? 3 : 1)
+                appPath: long ? nil : "/System/Applications/Utilities/Terminal.app", waitingCount: repeated ? 3 : 1,
+                operation: operation, tools: name == "git" ? ["git", "ssh-keygen"] : ["git", "ssh"], signature: name == "unverified" ? .invalid : .verified)
             render(SSHApprovalView(prompt: prompt, deadline: .now.advanced(by: .seconds(seconds)),
                                    pendingCount: repeated ? 2 : 1, leadsWithUntilLock: repeated, choose: { _ in })
                 .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light),
@@ -570,6 +635,15 @@ enum Snapshot {
                          appearance: appearance, to: dir.appending(path: "vault-shared-\(name).png"))
             render(desktop(CodesPane().environment(vault).tint(.brand), dark: name == "dark"),
                    size: CGSize(width: 900, height: 620), appearance: appearance, to: dir.appending(path: "vault-shared-codes-\(name).png"))
+            // One-Time Codes with more vault tags than fit: the tags scroll, and the page never pushes the sidebar out.
+            let sharedVaults = vault.organizations
+            vault.organizations += (1...8).map { Grouping(id: "org-many-\($0)", name: "Shared vault \($0)") }
+            vault.requestedSection = nil
+            renderWindow(VaultView().environment(vault).tint(.brand), size: CGSize(width: 1000, height: 620),
+                         appearance: appearance, to: dir.appending(path: "codes-many-vaults-start-\(name).png"),
+                         thenChange: { vault.requestedSection = .codes },
+                         to: dir.appending(path: "codes-many-vaults-\(name).png"))
+            vault.organizations = sharedVaults
             vault.selectedID = "5" // in two shared folders: each a pill
             renderWindow(VaultView(initialSelection: "5").environment(vault).tint(.brand), size: CGSize(width: 1180, height: 860),
                          appearance: appearance, to: dir.appending(path: "vault-shared-two-\(name).png"))
@@ -1172,6 +1246,7 @@ enum Snapshot {
         let window = NSWindow(contentViewController: controller)
         window.styleMask = [.titled, .fullSizeContentView, .closable, .miniaturizable, .resizable]
         window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true // as in the app's window (.hiddenTitleBar)
         window.appearance = NSAppearance(named: appearance)
         window.setContentSize(resizeFrom ?? size)
         window.orderFrontRegardless()
@@ -1372,6 +1447,41 @@ enum AttachmentSelfTest {
 /// real (signed, sandboxed) app: log in → lock → offline unlock from cache → resume session → wrong password → log out.
 @MainActor
 enum SelfTest {
+    private static func saveInFolder(_ id: String, url: String, folder: String,
+                                     bridge: (CLIRequest) async -> CLIResponse) async -> Bool {
+        let folders = await bridge(CLIRequest(command: .pending, query: id, field: "folders", url: url))
+        let missing = UUID().uuidString
+        let stale = await bridge(CLIRequest(command: .pending, query: id, field: "save", url: url, folder: missing))
+        let pending = await bridge(CLIRequest(command: .pending, url: url))
+        let row = pending.rows?.first { $0.id == id }
+        let retry = await bridge(CLIRequest(command: .pending, query: id, field: "save", url: url))
+        let saved = await bridge(CLIRequest(command: .pending, query: id, field: "save", url: url, folder: folder))
+        let listed = folders.rows?.contains(where: { $0.id == folder }) == true
+        return listed && stale.code == "save_folder" && row?.accountID != nil && row?.folderID == missing
+            && retry.code == "save_folder" && saved.ok
+    }
+
+    /// The account selected on a browser card locked before Save. A retry in the bell must not use
+    /// the account that remained open, and the selected folder can be shown only after unlock.
+    private static func retryBrowserSave(_ model: AppModel, account: String, folder: String?) async -> Bool {
+        guard let folder else { return false }
+        let host = UUID().uuidString.lowercased() + ".example"
+        _ = model.cli.queueSave(host: host, scheme: "https", username: "tester", password: "test", items: model.items)
+        guard let save = model.cli.pendingSaves.first(where: { $0.host == host }), save.accountID != account else { return false }
+        let first = await model.cli.answerSave(save.id, save: true, accountID: account, folderID: folder)
+        let again = await model.cli.answerSave(save.id, save: true)
+        let waiting = model.cli.pendingSaves.first { $0.id == save.id }
+        return !first && !again && waiting?.accountID == account && waiting?.folderID == folder && waiting?.folderName == nil
+    }
+
+    private static func finishBrowserSave(_ model: AppModel, account: String, folder: String?) async -> Bool {
+        guard let folder, let save = model.cli.pendingSaves.first(where: { $0.folderID == folder }) else { return false }
+        let retry = await model.cli.answerSave(save.id, save: true)
+        let item = model.items.first { $0.host == save.host }
+        if let item { await model.deleteForever(item) }
+        return retry && save.detail.contains("Selftest/Browser Retry") && item?.accountId == account && item?.folderId == folder
+    }
+
     /// `--selftest <server> <email> <password> [<second email> <second password>]`
     static func runIfRequested() {
         let args = CommandLine.arguments
@@ -1638,8 +1748,10 @@ enum SelfTest {
                 await model.deleteFolder(folderID)
             }
 
-            // Cards, identities, SSH keys and custom fields.
-            do {
+            // Keep each stage in its own async function. Compiling all these waits in
+            // one task makes Swift clone the entire lifecycle for each suspension.
+            let hash = Data(repeating: 9, count: 32)
+            @MainActor func checkItemTypesAndAttachments() async {
                 var cardEdit = CipherEdit(name: "Selftest card")
                 cardEdit.properties = ["cardholderName": "Usagi", "number": "4111111111111111", "expMonth": "4", "expYear": "2031"]
                 cardEdit.customFields = [CustomField(name: "PIN", value: "0420", kind: .hidden), CustomField(name: "Virtual", value: "true", kind: .boolean)]
@@ -1731,7 +1843,6 @@ enum SelfTest {
                 if let ssh { await model.deleteForever(ssh) }
 
                 // Passkey stored on a login: decoded, signable, published, preserved by edits.
-                let hash = Data(repeating: 9, count: 32)
                 let reg = try? Passkey.register(rpId: "webauthn.io", userName: "usagi", userHandle: Data("u-1".utf8), clientDataHash: hash)
                 var pkEdit = CipherEdit(name: "Selftest passkey", username: "usagi", uri: "https://webauthn.io")
                 pkEdit.passkey = reg?.credential
@@ -1792,7 +1903,9 @@ enum SelfTest {
                     }
                     if let n = model.items.first(where: { $0.id == note.id }) { await model.deleteForever(n) }
                 }
+            }
 
+            @MainActor func checkCLIAndBrowser() async {
                 // tw command line and App Intents.
                 var cliEdit = CipherEdit(name: "Selftest cli", username: "cli-user", password: "cli-secret-42", totp: "JBSWY3DPEHPK3PXP")
                 cliEdit.customFields = [CustomField(name: "PIN", value: "2468", kind: .hidden)]
@@ -1913,21 +2026,34 @@ enum SelfTest {
                 let same = await bridge(CLIRequest(command: .save, url: page, username: "web-user", password: "web-pass-1"))
                 let changed = await bridge(CLIRequest(command: .save, url: page, username: "web-user", password: "web-pass-2"))
                 let reauth = await bridge(CLIRequest(command: .save, url: page, password: "sudo-prompt"))
-                let added = await bridge(CLIRequest(command: .save, url: "https://new.chiikawa.test/login", username: "newbie", password: "n-0"))
-                let retried = await bridge(CLIRequest(command: .save, url: "https://new.chiikawa.test/login", username: "newbie", password: "n-1"))
+                let newSite = "https://new.chiikawa.test/login"
+                let added = await bridge(CLIRequest(command: .save, url: newSite, username: "newbie", password: "n-0"))
+                let retried = await bridge(CLIRequest(command: .save, url: newSite, username: "newbie", password: "n-1"))
                 let offered = await bridge(CLIRequest(command: .save, url: "https://other.chiikawa.test/", username: "x", password: "y"))
                 let waiting = model.cli.pendingSaves
                 let unwritten = model.items.first { $0.id == webID }?.password == "web-pass-1" && !model.items.contains { $0.host == "new.chiikawa.test" }
-                for save in waiting { await model.cli.answerSave(save.id, save: save.host != "other.chiikawa.test") }
+                let folderID = await model.createFolder(name: "Selftest/Browser", accountId: firstID)
+                for save in waiting {
+                    guard save.host == "new.chiikawa.test", let folderID else {
+                        await model.cli.answerSave(save.id, save: save.host != "other.chiikawa.test")
+                        continue
+                    }
+                    let saved = await saveInFolder(save.id, url: newSite, folder: folderID, bridge: bridge)
+                    check(saved,
+                          "browser: a missing folder keeps the save pending for a retry")
+                }
                 let again = await bridge(CLIRequest(command: .save, url: "https://other.chiikawa.test/", username: "x", password: "y"))
                 let newItem = model.items.first { $0.host == "new.chiikawa.test" }
                 check(same.value == "unchanged" && changed.value == "pending" && reauth.value == "ignored" && added.value == "pending"
                       && retried.value == "pending" && offered.value == "pending" && waiting.count == 3 && unwritten
                       && again.value == "skipped" && model.cli.pendingSaves.isEmpty
                       && model.items.first { $0.id == webID }?.password == "web-pass-2"
-                      && newItem?.username == "newbie" && newItem?.password == "n-1" && !model.items.contains { $0.host == "other.chiikawa.test" },
+                      && newItem?.username == "newbie" && newItem?.password == "n-1"
+                      && !model.items.contains { $0.host == "other.chiikawa.test" },
                       "browser: queue new and changed logins without a dialog, ignore re-auth prompts, retry replaces, respect Not Now")
+                check(folderID != nil && newItem?.folderId == folderID, "browser: new login saved to the chosen folder")
                 for item in model.items where item.name == "Selftest web" || item.host == "new.chiikawa.test" { await model.deleteForever(item) }
+                if let folderID { await model.deleteFolder(folderID) }
                 model.cli.reset()
 
                 model.cli.stop()
@@ -1946,7 +2072,9 @@ enum SelfTest {
                 check(intentPassword?.count == 24 && found?.count == 1 && intentCode?.count == 6,
                       "App Intents: generate, find item, get code (\(found?.count ?? -1) found)")
                 if let cliItem = model.items.first(where: { $0.name == "Selftest cli" }) { await model.deleteForever(cliItem) }
+            }
 
+            @MainActor func checkSendAndExtensions() async {
                 // Send: create, open it as a stranger from the link its sheet shows, delete.
                 var sendDraft = SendDraft(name: "Selftest send", content: .text("hello from usagi", hidden: false),
                                           deletionDate: .now.addingTimeInterval(3_600))
@@ -2107,9 +2235,13 @@ enum SelfTest {
                 if let made = model.items.first(where: { $0.passkeys.first?.rpId == "passkeys.example" }) { await model.deleteForever(made) }
             }
 
+            await checkItemTypesAndAttachments()
+            await checkCLIAndBrowser()
+            await checkSendAndExtensions()
+
             // Second account: merged list, per-account lock and unlock.
             var secondID: String?
-            if let (email2, password2) = second {
+            @MainActor func checkSecondAccount(_ email2: String, _ password2: String) async {
                 model.beginAddAccount()
                 model.serverKind = .selfHosted
                 model.serverURL = server
@@ -2148,10 +2280,13 @@ enum SelfTest {
                 model.confirming = nil
                 _ = await model.createItem(.secureNote, edit: CipherEdit(name: "Sidebar bulk late arrival"), accountId: firstID)
                 if let late = model.items.first(where: { $0.name == "Sidebar bulk late arrival" }) { await model.trash(late) }
+                let retryFolder = await model.createFolder(name: "Selftest/Browser Retry", accountId: id2)
                 // Lock one account and change the visible scope after confirmation was built.
                 model.lock(id2)
                 model.accountFocus = firstID
                 model.vaultFilter = .all
+                let held = await retryBrowserSave(model, account: id2, folder: retryFolder)
+                check(held, "browser: a locked destination cannot fall back to the remaining account")
                 await pending?.run()
                 let restored = model.items.first { $0.name == "Sidebar bulk A" }
                 check(a && b && restored?.isDeleted == false && model.sidebarActionError != nil,
@@ -2165,6 +2300,9 @@ enum SelfTest {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
                 check(model.session(for: id2)?.lastSynced != nil, "reopened account reconnects before online writes")
+                let retried = await finishBrowserSave(model, account: id2, folder: retryFolder)
+                check(retried, "browser: a native retry preserves the selected account and folder")
+                if let retryFolder { await model.deleteFolder(retryFolder) }
                 if let cleanup = model.items.first(where: { $0.name == "Sidebar bulk B" }) { await model.deleteForever(cleanup) }
                 model.sidebarActionError = nil
                 model.errorMessage = nil
@@ -2403,6 +2541,8 @@ enum SelfTest {
                 await model.unlock(password: password2, accountId: id2)
             }
 
+            if let (email2, password2) = second { await checkSecondAccount(email2, password2) }
+
             // Custom environment: no server URL, explicit per-service URLs.
             model.beginAddAccount()
             model.serverKind = .selfHosted
@@ -2610,6 +2750,11 @@ private struct NotchPreview: View {
     let notch: Bool
     let real: [SecretsProfile]
     var request = false
+    /// One approval with a timer, so no "+N" beside the icon.
+    var one = false
+    /// One approval without an end time: the narrowest closed status.
+    var untilLock = false
+    var leadsWithUntilLock = false
     @State private var state = NotchStatusState()
 
     var body: some View {
@@ -2626,11 +2771,13 @@ private struct NotchPreview: View {
                 .init(source: .ssh("gh"), symbol: "key.fill", title: "Terminal", detail: "GitHub development", expires: .now.addingTimeInterval(4 * 60 + 5)),
                 .init(source: .tool(UUID()), symbol: "shippingbox", title: real[2].title, detail: "zsh (PID 3311) · 3 keys", expires: nil)
             ].sorted { ($0.expires ?? .distantFuture) < ($1.expires ?? .distantFuture) }
+            if one { state.items = Array(state.items.prefix(1)) }
+            if untilLock { state.items.removeAll { $0.expires != nil } }
             state.expanded = expanded; state.present = true
             if request {
                 state.request = NotchRequest(id: UUID(), kind: .ssh, symbol: "key.fill", title: "Terminal",
-                                             subtitle: "wants to sign with GitHub development", detail: "git",
-                                             deadline: .now.addingTimeInterval(42), waiting: 2) { _ in }
+                                             subtitle: String(localized: "wants to sign with \("GitHub development")"), detail: "git",
+                                             deadline: .now.addingTimeInterval(42), waiting: 2, leadsWithUntilLock: leadsWithUntilLock) { _ in }
             }
         }
     }

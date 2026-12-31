@@ -3,6 +3,7 @@ import SecretsAgent
 
 /// Reference-only presentation shared by the live panel and synthetic visual previews.
 struct SecretsApprovalView: View {
+    static let practiceHeight: CGFloat = 380
     let prompt: SecretsController.Prompt
     var authenticating = false
     var deny: () -> Void
@@ -23,14 +24,14 @@ struct SecretsApprovalView: View {
                     header
                     keysGroup
                     commandGroup
-                    caveats
+                    if !prompt.isPractice { caveats }
                 }
                 .padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 20)
             }
             .thinScroller()
             footer
         }
-        .frame(minWidth: 540, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
+        .frame(minWidth: 540, maxWidth: .infinity, minHeight: prompt.isPractice ? Self.practiceHeight : 520, maxHeight: .infinity)
         .background { WindowBackdrop() }
     }
 
@@ -39,18 +40,24 @@ struct SecretsApprovalView: View {
         HStack(alignment: .top, spacing: 14) {
             ToolGlyph(profile: prompt.request.profile, size: 46)
             VStack(alignment: .leading, spacing: 5) {
-                Text("Start \(Text(verbatim: prompt.request.profile.title)) with your keys?")
-                    .font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if prompt.isPractice { Text("Allow the practice tool to use a sample key?") }
+                    else { Text("Start \(Text(verbatim: prompt.request.profile.title)) with your keys?") }
+                }.font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 6) {
-                    if let caller = prompt.caller {
+                    if prompt.isPractice {
+                        Label("Setup Guide", systemImage: "graduationcap")
+                    } else if let caller = prompt.caller {
                         Label { Text(verbatim: caller.label) } icon: { Image(systemName: "terminal") }
                     } else {
                         Label("Launcher not verified", systemImage: "questionmark.circle").foregroundStyle(.orange)
                     }
-                    Text(verbatim: "·").foregroundStyle(.tertiary)
-                    Text(verbatim: ToolLaunchesPane.abbreviated(prompt.request.launch.directory))
-                        .lineLimit(1).truncationMode(.middle)
+                    if !prompt.isPractice {
+                        Text(verbatim: "·").foregroundStyle(.tertiary)
+                        Text(verbatim: ToolLaunchesPane.abbreviated(prompt.request.launch.directory))
+                            .lineLimit(1).truncationMode(.middle)
+                    }
                 }.font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
@@ -63,7 +70,7 @@ struct SecretsApprovalView: View {
     }
 
     private var keysGroup: some View {
-        group(requestedKeys.count == 1 ? "1 key" : "\(requestedKeys.count) keys", note: sharedAccount.map { String(localized: "From \($0)") }) {
+        group(requestedKeys.count == 1 ? "1 key" : "\(requestedKeys.count) keys", note: prompt.isPractice ? nil : sharedAccount.map { String(localized: "From \($0)") }) {
             ForEach(requestedKeys) { credential in
                 HStack(spacing: 12) {
                     Image(systemName: "key.fill").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
@@ -91,23 +98,39 @@ struct SecretsApprovalView: View {
 
     private var commandGroup: some View {
         group("Runs") {
-            row("Program", prompt.request.launch.executable.path)
-            ForEach(Array(prompt.request.profile.arguments.enumerated()), id: \.offset) { index, argument in
+            if prompt.isPractice {
+                DisclosureGroup(isExpanded: $helperExpanded) {
+                    commandRows
+                } label: {
+                    HStack {
+                        Text("Practice tool").font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Text("Details").font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                }.padding(.horizontal, 14).padding(.vertical, 12)
+            } else {
+                commandRows
                 Divider().opacity(0.4).padding(.leading, 14)
-                row("Argument \(index + 1)", argument.isEmpty ? String(localized: "(empty argument)") : argument)
+                DisclosureGroup(isExpanded: $helperExpanded) {
+                    Text(verbatim: prompt.helper)
+                        .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                } label: {
+                    Text("Requested by").font(.system(size: 12)).foregroundStyle(.secondary)
+                }.padding(.horizontal, 14).padding(.vertical, 9)
             }
-            Divider().opacity(0.4).padding(.leading, 14)
-            row("In folder", prompt.request.launch.directory)
-            Divider().opacity(0.4).padding(.leading, 14)
-            DisclosureGroup(isExpanded: $helperExpanded) {
-                Text(verbatim: prompt.helper)
-                    .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-            } label: {
-                Text("Requested by").font(.system(size: 12)).foregroundStyle(.secondary)
-            }.padding(.horizontal, 14).padding(.vertical, 9)
         }
+    }
+
+    @ViewBuilder private var commandRows: some View {
+        row("Program", prompt.request.launch.executable.path)
+        ForEach(Array(prompt.request.profile.arguments.enumerated()), id: \.offset) { index, argument in
+            Divider().opacity(0.4).padding(.leading, 14)
+            row("Argument \(index + 1)", argument.isEmpty ? String(localized: "(empty argument)") : argument)
+        }
+        Divider().opacity(0.4).padding(.leading, 14)
+        row("In folder", prompt.request.launch.directory)
     }
 
     private var caveats: some View {
@@ -122,7 +145,10 @@ struct SecretsApprovalView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if prompt.caller != nil {
+            if prompt.isPractice {
+                Text("Only the built-in tool receives this sample key. Your vault and permissions stay unchanged.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if prompt.caller != nil {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 14) {
                         Text("Allow for").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
@@ -145,8 +171,12 @@ struct SecretsApprovalView: View {
                 DeadlineCountdown(deadline: prompt.deadline, duration: SecretsController.approvalTimeout)
                 // Drops out rather than wrapping when the card is narrow; the button's help keeps it.
                 ViewThatFits(in: .horizontal) {
-                    Label(authenticationMessage, systemImage: "touchid")
+                    Label(authenticationMessage, systemImage: prompt.confirmedByUnlock(duration) ? "lock.open" : "touchid")
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    if prompt.confirmedByUnlock(duration) {
+                        Label("Unlocked", systemImage: "lock.open")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    }
                     Color.clear.frame(width: 0, height: 0)
                 }
                 Spacer(minLength: 8)
@@ -155,8 +185,12 @@ struct SecretsApprovalView: View {
                     HStack(spacing: 6) {
                         if authenticating { ProgressView().controlSize(.small).tint(.white) }
                         Text(allowTitle)
+                        if prompt.confirmedByUnlock(duration) {
+                            Image(systemName: "return").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
+                        }
                     }
                 }.buttonStyle(.appPrimary).disabled(authenticating).help(Text(authenticationMessage))
+                    .keyboardShortcut(prompt.confirmedByUnlock(duration) ? .defaultAction : nil)
             }
         }
         .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 16)
@@ -186,12 +220,13 @@ struct SecretsApprovalView: View {
     }
 
     private var authenticationMessage: LocalizedStringKey {
-        authenticating ? "Waiting for macOS…" : "Touch ID or your Mac password"
+        if prompt.confirmedByUnlock(duration) { return "You just unlocked Triwarden for this, so macOS won't ask again." }
+        return authenticating ? "Waiting for macOS…" : "Touch ID or your Mac password"
     }
 
     private var allowTitle: LocalizedStringKey {
         switch prompt.caller == nil ? .once : duration {
-        case .once: "Allow Once…"
+        case .once: prompt.confirmedByUnlock(.once) ? "Allow Once" : "Allow Once…"
         case .tenMinutes: "Allow for 10 Minutes…"
         case .untilLock: "Allow Until Lock…"
         }
@@ -225,7 +260,8 @@ struct SecretsApprovalPanelContent: View {
         Group {
             if let prompt = controller.pending {
                 SecretsApprovalView(prompt: prompt, authenticating: controller.authenticating,
-                                    deny: controller.deny, allow: { controller.allow($0) }, initialDuration: initialDuration)
+                                    deny: controller.deny, allow: { controller.allow($0, for: prompt.request.nonce) }, initialDuration: initialDuration)
+                    .id(prompt.request.nonce)
             } else {
                 Color.clear
             }

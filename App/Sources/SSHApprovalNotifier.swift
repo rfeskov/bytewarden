@@ -29,8 +29,8 @@ enum SSHApprovalNotifier {
 
     private static func post(_ prompt: SSHPrompt, center: UNUserNotificationCenter) {
         let content = UNMutableNotificationContent()
-        content.title = String(localized: "\(prompt.displayName) wants to sign")
-        content.body = String(localized: "via \(prompt.via) · \(prompt.keyName)")
+        content.title = prompt.headline
+        content.body = String(localized: "via \(prompt.toolChain) · \(prompt.keyName)")
         content.sound = .default
         content.categoryIdentifier = category
         content.userInfo = ["id": prompt.id.uuidString]
@@ -63,7 +63,7 @@ enum SSHApprovalNotifier {
 extension Notification.Name {
     static let sshApprovalReveal = Notification.Name("sshApprovalReveal")
     static let inboxReveal = Notification.Name("inboxReveal")
-    /// Save or Not Now on a login-save banner. `userInfo`: "id" and "save" (Bool).
+    /// Save or Discard on a login-save banner. `userInfo`: "id" and "save" (Bool).
     static let loginSaveAnswer = Notification.Name("loginSaveAnswer")
 }
 
@@ -118,7 +118,7 @@ final class SSHNotificationBridge: NSObject, UNUserNotificationCenterDelegate {
         if let saveID = info[LoginSaveNotifier.userInfoKey] as? String {
             let action = response.actionIdentifier
             guard action == LoginSaveNotifier.saveAction || action == LoginSaveNotifier.notNowAction else {
-                // A click on the banner itself: show it in the bell, where Save and Not Now wait.
+                // A click on the banner itself: show it in the bell, where Save and Discard wait.
                 await MainActor.run { NotificationCenter.default.post(name: .inboxReveal, object: nil) }
                 return
             }

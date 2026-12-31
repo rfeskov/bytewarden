@@ -40,7 +40,6 @@ struct EditItemSheet: View {
         var openGenerator = false
         var importSSH = false
         var apiKey = false
-        var practiceAPIKey = false
         /// Card / identity / SSH-key properties to start with (the Generator's "Save as SSH Key").
         var properties: [String: String] = [:]
     }
@@ -52,7 +51,8 @@ struct EditItemSheet: View {
     var prefill: Prefill?
     /// In the detail panel rather than a sheet: Cancel and Save sit at the top, by the title.
     var inPanel = false
-    var onSaved: (() -> Void)? = nil
+    /// The actual saved account and item IDs. Global selection may already have moved during sync.
+    var onSaved: ((_ accountID: String, _ itemID: String) -> Void)? = nil
 
     @State private var name = ""
     @State private var username = ""
@@ -1356,15 +1356,7 @@ struct EditItemSheet: View {
                 if !prefill.properties.isEmpty { props = prefill.properties }
                 if !prefill.uri.isEmpty { websites = [WebsiteRow(text: prefill.uri)] }
                 if prefill.importSSH { DispatchQueue.main.async { choosingSSHKey = true } }
-                if prefill.apiKey {
-                    customFields = APIKeyTemplate.fields
-                    if prefill.practiceAPIKey {
-                        for index in customFields.indices {
-                            if customFields[index].name == APIKeyTemplate.keyField { customFields[index].value = "triwarden-preview-only" }
-                            if customFields[index].name == APIKeyTemplate.environmentField { customFields[index].value = "TRIWARDEN_TEST_KEY" }
-                        }
-                    }
-                }
+                if prefill.apiKey { customFields = APIKeyTemplate.fields }
             }
             return
         case .edit(let item): source = item
@@ -1406,10 +1398,13 @@ struct EditItemSheet: View {
         saving = true
         defer { saving = false }
         let cleanFields = customFields.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+        let savedAccountID: String
         let savedItemID: String
         switch mode {
         case .create, .clone:
-            if let path = prefill?.folderPath, let accountId,
+            guard let accountId else { return }
+            savedAccountID = accountId
+            if let path = prefill?.folderPath,
                chosenSession?.folders.contains(where: { $0.name == path }) != true {
                 guard let createdFolder = await model.createFolder(name: path, accountId: accountId) else { return }
                 folderId = createdFolder
@@ -1476,11 +1471,12 @@ struct EditItemSheet: View {
                 guard await model.setCollections(item, collectionIds: Array(chosenCollections)) else { return }
             }
             savedItemID = item.id
+            savedAccountID = item.accountId
         }
         // The item itself now exists or has been updated. If an attachment request fails, close onto its detail
         // view so the successful work is visible and retrying cannot accidentally create a duplicate item.
         _ = await saveAttachments(to: savedItemID)
-        onSaved?()
+        onSaved?(savedAccountID, savedItemID)
         close(saved: true)
     }
 

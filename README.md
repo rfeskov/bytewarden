@@ -11,16 +11,17 @@
 
 <p align="center">
   English ·
-  <a href="README.zh-Hant.md">繁體中文</a> ·
-  <a href="README.zh-HK.md">粵語</a> ·
-  <a href="README.zh-Hans.md">简体中文</a> ·
-  <a href="README.ja.md">日本語</a> ·
-  <a href="README.ko.md">한국어</a> ·
-  <a href="README.fr.md">Français</a> ·
-  <a href="README.es.md">Español</a> ·
-  <a href="README.de.md">Deutsch</a> ·
-  <a href="README.tr.md">Türkçe</a>
-  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
+  <a href="docs/i18n/README.zh-Hant.md">繁體中文</a> ·
+  <a href="docs/i18n/README.zh-HK.md">粵語</a> ·
+  <a href="docs/i18n/README.zh-Hans.md">简体中文</a> ·
+  <a href="docs/i18n/README.ja.md">日本語</a> ·
+  <a href="docs/i18n/README.ko.md">한국어</a> ·
+  <a href="docs/i18n/README.fr.md">Français</a> ·
+  <a href="docs/i18n/README.es.md">Español</a> ·
+  <a href="docs/i18n/README.de.md">Deutsch</a> ·
+  <a href="docs/i18n/README.tr.md">Türkçe</a> ·
+  <a href="docs/i18n/README.pl.md">Polski</a> ·
+  <a href="docs/i18n/README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -97,7 +98,8 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
 - A command palette from anywhere (⇧⌘Space in any app, Triwarden included, or a shortcut you choose) to find any item, jump to a setting, or run any
   command. Called over a browser or an app, it puts that page's (or app's) logins first, and ↵ types the username
   and password in, like KeePass auto-type (⌃↵ username, ⌥↵ password, ⇧ also submits). The menu bar panel shows the
-  page's logins too. A login whose first website is `ssh://root@web-1` is a server: ⌘O connects to it.
+  page's logins too. A login whose first website is `ssh://root@web-1` is a server: ⌘O connects to it. It can also find
+  the login by the window's title and answer `sudo` in a terminal. See [Auto-type by window title](docs/auto-type.md).
 - Global shortcuts you set in Settings › Shortcuts: the palette, fill the page or app you're in (⌥⌘\\ types its
   only login), show the window, copy a new password, lock. Menu shortcuts change in System Settings like any app's.
 - A menu bar panel with the item you need, one-time codes and the generator.
@@ -114,7 +116,11 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
 - A browser extension that fills and saves logins with approval in the app: Safari, Chrome, Edge, Brave, Arc and
   Firefox, plus Vivaldi, Opera, Helium, Zen, LibreWolf and most other Chromium- or Firefox-based browsers
   (connect them in Settings). On sign-up forms it suggests a strong password and your email or a private
-  `you+tag@` address, then asks "Save this login?" in the page.
+  `you+tag@` address, then asks "Save this login?" in the page. Choose an unlocked account and an optional
+  folder there. If multiple logins match, choose which to update or select **Save as New**.
+  Close the card to decide later in the bell or menu bar. You can change the destination there even after
+  closing the tab. Clearing notifications keeps pending saves. **Discard** drops one offer. Pending saves
+  stay in memory and are cleared when the vault locks.
   Passkey sign-in uses macOS System AutoFill; it is not yet handled by the browser extension.
 - When a site has no login, search the whole vault from the page: fill once, or fill and remember the site
 - Logins match their whole base domain, as in Bitwarden (`www.example.com` fills on `login.example.com`), with match
@@ -266,14 +272,17 @@ Reading from the vault asks for Touch ID in the app.
 
 Local API-key tools are optional developer features. New users start with these pages hidden.
 Enable **Settings > Developer > Show Secrets**, then open **Secrets**.
-Start with **Import from an .env file**, **Use a key already in the vault**, or **Walk me through it**.
+Choose **I have an API key** to save it in your vault and go straight to tool setup.
+You can also import an .env file, choose an existing vault key, or select **Walk me through it**.
+To use a saved key with several programs, select **Choose Multiple…** in tool setup. Review the command and folder for each tool before saving it. The summary lets you copy each saved tool’s launch command or finish setting up a tool you skipped. Each tool needs its own launch approval.
 The guide covers key storage, tool setup, helper installation, first approval, and repeat use.
-It includes a dummy-key exercise that needs no provider account or API charges.
+Choose **Try a Practice Run** to approve a sample key locally before installing the Terminal helper or using your own key.
 
 Use the copied launch command or its `tw-` alias to start the saved tool. Once remains the default approval.
 While a tool has temporary access, a status at the top of the screen can show the time left and let you end it.
 Use `tw run` to choose a saved tool in Terminal and `tw tools list` to see its exact launch commands.
-Each API-key item shows which tools use it; **Access › Permissions** and **Access › History** show active grants and previous decisions.
+Each API-key item shows which tools use it. Deleting a key warns you about affected tools.
+**Access › Permissions** shows active grants. **Access › History** lists SSH requests only.
 The program receives the selected keys and can retain or transmit them.
 Start with [Getting started](docs/local-api-keys-getting-started.md).
 See the [Terminal guide](docs/local-secrets-dx.md) for commands and [Local API credentials](docs/local-secrets.md) for security limits.

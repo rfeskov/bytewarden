@@ -18,7 +18,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         case copy
         /// Browser extension: the logins waiting to be saved for the page's site (rows: id, `name` = the login it
         /// updates or empty for a new one, `detail` = username), shown in the page. With `query` (a row id) it answers
-        /// that one: `field` "save" saves it, anything else is Not Now.
+        /// that one: `field` "save" saves it, "never" discards the offer. With `canReportShown`, "shown" confirms
+        /// the card appeared without answering the offer.
         case pending
 
         /// Whether the browser extension may send it. The one list for the app, `tw` (Chrome, Firefox) and Safari's
@@ -77,8 +78,12 @@ public struct CLIRequest: Codable, Sendable, Equatable {
     /// Added by `tw` the same way: the bundle id of the browser that started it (com.google.Chrome, ...), so the app
     /// can say which browser is connected.
     public var browser: String?
-    /// `pending` with `field: save`: the unlocked account to save a new login to, picked on the page's card.
+    /// `pending` with `field: save` or `folders`: the unlocked account picked on the card.
     public var account: String?
+    /// `pending` Save: a personal folder ID, "" to clear, omitted to keep this account's pending selection.
+    public var folder: String?
+    /// One of this pending offer's opaque login tokens, or "" for an explicit new login.
+    public var loginChoice: String?
     /// `save`: the site was signed in to with this provider (`google`, `apple`, …) instead of a password. The app
     /// checks it against its own list; `username` is then the provider account's email, if the page showed it.
     public var provider: String?
@@ -93,7 +98,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
                 url: String? = nil, username: String? = nil, password: String? = nil, codes: Bool? = nil,
                 reveal: Bool? = nil, foreground: Bool? = nil, silent: Bool? = nil, copyTotp: Bool? = nil,
                 origin: String? = nil, browser: String? = nil, account: String? = nil, provider: String? = nil,
-                currentPassword: String? = nil, anySite: Bool? = nil, remember: Bool? = nil) {
+                currentPassword: String? = nil, anySite: Bool? = nil, remember: Bool? = nil, folder: String? = nil,
+                loginChoice: String? = nil) {
         self.command = command; self.query = query; self.field = field; self.length = length
         self.uppercase = uppercase; self.lowercase = lowercase; self.digits = digits; self.symbols = symbols
         self.avoidAmbiguous = avoidAmbiguous; self.minNumbers = minNumbers; self.minSpecial = minSpecial
@@ -102,6 +108,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         self.foreground = foreground; self.silent = silent; self.copyTotp = copyTotp
         self.origin = origin; self.browser = browser; self.account = account; self.provider = provider
         self.currentPassword = currentPassword; self.anySite = anySite; self.remember = remember
+        self.folder = folder
+        self.loginChoice = loginChoice
     }
 }
 
@@ -122,15 +130,23 @@ public struct CLIResponse: Codable, Sendable, Equatable {
         public var exact: Bool?
         /// `match`: the login also holds a passkey for the site.
         public var passkey: Bool?
-        /// `pending`: the account Save writes to, named only when more than one is unlocked.
+        /// `pending`: the destination label when there is a choice. Never use it as an identifier.
         public var account: String?
+        /// `pending`: the destination account and any folder retained after a failed save. Folder names
+        /// are private and are only returned by the separate, approved folders request.
+        public var accountID: String?
+        public var folderID: String?
+        /// Present only when several logins matched. An empty list means no original match is currently available.
+        public var loginChoices: [Row]?
+        public var loginChoice: String?
         /// `match` / `pending`: a "Sign in with" login — the provider (`google`, `apple`, …) used instead of a password.
         public var provider: String?
         public init(id: String, name: String, detail: String, totpPeriod: Int? = nil, icon: String? = nil,
                     code: String? = nil, exact: Bool? = nil, passkey: Bool? = nil, account: String? = nil,
-                    provider: String? = nil) {
+                    provider: String? = nil, accountID: String? = nil, folderID: String? = nil) {
             self.id = id; self.name = name; self.detail = detail; self.totpPeriod = totpPeriod; self.icon = icon
             self.code = code; self.exact = exact; self.passkey = passkey; self.account = account; self.provider = provider
+            self.accountID = accountID; self.folderID = folderID
         }
     }
 
@@ -153,8 +169,12 @@ public struct CLIResponse: Codable, Sendable, Equatable {
     public var autoShow: Bool?
     /// `match`: this app answers `search`. The extension updates separately, and an older app doesn't.
     public var canSearch: Bool?
-    /// `pending`: the unlocked accounts a new login can go to (`id`, `name` = email), only when there is more than one.
+    /// `pending`: with a new login's row id, "folders" lists personal folders without answering the offer.
+    public var canChooseFolder: Bool?
+    /// `pending`: unlocked destinations (`id`, `name` = display label) when there is a choice or the target locked.
     public var accounts: [Row]?
+    /// `pending`: the app accepts "shown". Older apps treat unknown actions as Not Now.
+    public var canReportShown: Bool?
     /// `generate`: echo of the options that produced `value` (length = characters or passphrase words).
     public var length: Int?
     public var uppercase: Bool?
